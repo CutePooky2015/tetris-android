@@ -87,7 +87,19 @@ public final class StartRenderer {
         baseline = 886f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
         canvas.drawText("底部按钮：移动 / 旋转 / 暂存 / 硬降 / 自动 / 暂停 / 静音 / 重开 / 清最高", 288f, baseline, p);
 
-        // 8) 页脚版本
+        // 8) 隐私政策入口（可点击，打开在线隐私政策）
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.ACCENT);
+        p.setTextSize(13f);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        baseline = 942f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("《隐私政策》", 288f, baseline, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        canvas.drawLine(248f, 952f, 328f, 952f, p);
+        p.setStyle(Paint.Style.FILL);
+
+        // 9) 页脚版本
         p.setColor(Layout.DIM);
         p.setTextSize(10f);
         p.setTypeface(Typeface.create("monospace", Typeface.NORMAL));

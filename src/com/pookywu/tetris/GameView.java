@@ -2,7 +2,9 @@ package com.pookywu.tetris;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Canvas;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -11,7 +13,9 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.MotionEvent;
 import android.view.View;
+import android.widget.Toast;
 import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,7 +30,9 @@ public class GameView extends View {
     private static final float SWIPE_STEP = Layout.CELL * 0.7f;
     private static final float HARD_SWIPE = Layout.CELL * 0.9f;
 
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.3.0";
+    /** 在线隐私政策地址（与仓库 docs/privacy-policy.md 一致，GitHub Pages 托管）。 */
+    public static final String PRIVACY_URL = "https://cutepooky2015.github.io/tetris-android/privacy-policy.html";
 
     public static final class Trail {
         public float x0, y0, x1, y1;
@@ -53,6 +59,8 @@ public class GameView extends View {
     final SoundFx sound = new SoundFx();
     final Quips quips = new Quips();
     File highFile;
+    File privacyFile;
+    boolean privacyDialog;
     private Runnable exitListener;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean resumed = false, released = false;
@@ -91,6 +99,8 @@ public class GameView extends View {
             highScore = record.best;
             highAt = record.at;
         }
+        privacyFile = new File(context.getFilesDir(), "privacy_ok.txt");
+        privacyDialog = !privacyFile.exists();
         onNewPiece();
     }
 
@@ -124,6 +134,11 @@ public class GameView extends View {
     }
 
     public boolean handleBack() {
+        if (privacyDialog) {
+            // 隐私弹窗未处理时按返回键，等同「不同意并退出」
+            exitApp();
+            return true;
+        }
         if (showingStart) {
             // 启动页按返回键：直接退出应用
             exitApp();
@@ -161,6 +176,34 @@ public class GameView extends View {
             exitListener.run();
         } else if (getContext() instanceof Activity) {
             ((Activity) getContext()).finish();
+        }
+    }
+
+    /** 首次启动隐私弹窗：点「同意并继续」，记录同意标志（本地文件），之后启动不再弹出。 */
+    private void acceptPrivacy() {
+        privacyDialog = false;
+        try {
+            FileOutputStream fos = new FileOutputStream(privacyFile);
+            try {
+                fos.write('1');
+            } finally {
+                fos.close();
+            }
+        } catch (Exception e) {
+            // 写标志失败不阻塞使用
+        }
+        vibrate(20);
+        invalidate();
+    }
+
+    /** 用系统浏览器打开在线《隐私政策》。 */
+    private void openPrivacyPolicy() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY_URL));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(getContext(), "未找到浏览器，请访问 " + PRIVACY_URL, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -549,8 +592,20 @@ public class GameView extends View {
                 downX = lx;
                 downY = ly;
                 lastStepX = lx;
+                if (privacyDialog) {
+                    if (Layout.inRect(lx, ly, Layout.PRIVACY_AGREE)) {
+                        acceptPrivacy();
+                    } else if (Layout.inRect(lx, ly, Layout.PRIVACY_DISAGREE)) {
+                        exitApp();
+                    } else if (Layout.inRect(lx, ly, Layout.PRIVACY_LINK)) {
+                        openPrivacyPolicy();
+                    }
+                    return true;
+                }
                 if (showingStart) {
-                    if (Layout.inRect(lx, ly, Layout.START_BTN)) {
+                    if (Layout.inRect(lx, ly, Layout.START_PRIVACY)) {
+                        openPrivacyPolicy();
+                    } else if (Layout.inRect(lx, ly, Layout.START_BTN)) {
                         startGame();
                     } else if (Layout.inRect(lx, ly, Layout.QUIT_BTN)) {
                         exitApp();
@@ -637,6 +692,9 @@ public class GameView extends View {
             StartRenderer.draw(canvas, this);
         } else {
             Renderer.draw(canvas, this);
+        }
+        if (privacyDialog) {
+            OverlayRenderer.drawPrivacyDialog(canvas);
         }
         canvas.restore();
     }

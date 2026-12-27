@@ -68,6 +68,13 @@ public final class Layout {
     // 启动页按钮矩形 {x0, y0, x1, y1}：两个按钮同尺寸 320x88
     public static final float[] START_BTN = {128f, 560f, 448f, 648f};
     public static final float[] QUIT_BTN = {128f, 676f, 448f, 764f};
+    // 启动页底部「《隐私政策》」入口的可点击区域
+    public static final float[] START_PRIVACY = {232f, 928f, 344f, 958f};
+
+    // 首次启动隐私政策同意弹窗：可点击的《隐私政策》链接与两个按钮
+    public static final float[] PRIVACY_LINK = {196f, 458f, 380f, 500f};
+    public static final float[] PRIVACY_AGREE = {64f, 578f, 264f, 624f};
+    public static final float[] PRIVACY_DISAGREE = {312f, 578f, 512f, 624f};
 
     // 点 (x, y) 是否在矩形 r 内
     public static boolean inRect(float x, float y, float[] r) {

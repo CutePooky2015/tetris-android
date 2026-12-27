@@ -8,8 +8,9 @@
 
 ## 安装包
 
-- 可直接安装的签名 APK：`dist/Tetris-Android-v1.2.0.apk`（约 45 KB，**正式发布签名**）
-- 包名 `com.pookywu.tetris`，应用名「方块消消乐」，版本 1.2.0（versionCode 6），minSdk 24（Android 7.0+），targetSdk 34
+- 可直接安装的签名 APK：`dist/Tetris-Android-v1.3.0.apk`（约 45 KB，**正式发布签名**）
+- 包名 `com.pookywu.tetris`，应用名「方块消消乐」，版本 1.3.0（versionCode 7），minSdk 24（Android 7.0+），targetSdk 34
+- 1.3.0 新增：首次启动弹出《隐私政策》同意弹窗（「同意并继续」/「不同意并退出」/「查看《隐私政策》」，弹窗期间按返回键等同不同意退出）；同意后本地写入标志 `privacy_ok.txt`，之后启动不再弹出；清除数据或重装后会重新弹出；启动页底部新增可点击的「《隐私政策》」入口；两处链接均用系统浏览器打开在线隐私政策
 - 1.2.0 变更：应用更名为「方块消消乐」（桌面名、启动页大标题、面板标题、退出确认文案同步）；构建脚本支持正式发布签名；版本号改由 `build.ps1` 参数经 aapt2 注入（`AndroidManifest.xml` 不再写死）；新增应用市场素材 `store/`、隐私政策 `docs/privacy-policy.md`、软著申请材料 `docs/copyright/`
 - 1.1.2 调整：启动页最高分只显示分数，不再显示取得时间（游戏内面板仍显示取得时间）
 - 1.1.1 调整：启动页「退出游戏」按钮与「开始游戏」统一为 320×88 同尺寸、同字号（配色保持不变）
@@ -41,7 +42,8 @@
 
 界面保持 576×1024 的 9:16 竖屏逻辑画布，按屏幕等比缩放并居中（留白区域填充背景色），适配不同分辨率与刘海屏；全屏沉浸、屏幕常亮、锁定竖屏。
 
-- **启动页**：打开应用先显示启动页（装饰方块、标题、最高分（仅分数）、「开始游戏」「退出游戏」两个同尺寸按钮及手势/按钮说明）；点「开始游戏」进入游戏，点「退出游戏」或按系统返回键直接退出；启动页不计时、不推进方块
+- **隐私弹窗**（1.3.0）：首次安装或清除数据后首次启动，启动页上方弹出《隐私政策》同意弹窗（说明不联网、不收集信息、仅申请震动权限；可点「查看《隐私政策》」用浏览器打开在线政策）；点「同意并继续」后本地记录同意标志，之后启动不再弹出；点「不同意并退出」或按返回键则退出应用
+- **启动页**：打开应用先显示启动页（装饰方块、标题、最高分（仅分数）、「开始游戏」「退出游戏」两个同尺寸按钮及手势/按钮说明）；底部有可点击的「《隐私政策》」入口；点「开始游戏」进入游戏，点「退出游戏」或按系统返回键直接退出；启动页不计时、不推进方块
 - **手势**（除底部按钮与确认框外，整屏任意位置均可：棋盘、右侧面板、空白区）
   - 左右滑动：左右移动（每滑过约 0.7 格移动 1 格，可连续滑）
   - 点按：顺时针旋转（手指位移不超过约 16 逻辑像素才算点按）
@@ -65,7 +67,8 @@ tetris-android/
 ├── build.ps1                           免 Gradle 构建脚本（测试→aapt2→javac→d8→打包→zipalign→签名，支持发布签名）
 ├── README.md
 ├── dist/
-│   ├── Tetris-Android-v1.2.0.apk       最新正式发布签名 APK
+│   ├── Tetris-Android-v1.3.0.apk       最新正式发布签名 APK
+│   ├── Tetris-Android-v1.2.0.apk       上一版正式签名 APK
 │   └── Tetris-Android-v1.1.2.apk       旧版（调试签名）
 ├── keystore/
 │   ├── debug.keystore                  调试签名（storepass/keypass: android，alias: androiddebugkey）
@@ -75,7 +78,7 @@ tetris-android/
 │   └── copyright/                      软著申请材料（说明书草稿、源码样本、办理说明）
 ├── store/
 │   ├── icon-512.png                    应用市场 512×512 图标
-│   ├── screenshots/                    应用市场截图（1080×2340，6 张）
+│   ├── screenshots/                    应用市场截图（1080×2340，7 张，含隐私弹窗）
 │   └── README.md                       上架素材与商店资料清单
 ├── res/
 │   ├── values/                         strings.xml / colors.xml / styles.xml
@@ -156,6 +159,7 @@ tetris-android/
 - **自动演示强度**：6 个随机种子各模拟 200 块，全部存活，得分 4291 到 5162、消行 73 到 77，与 Python 版处于同一水平。
 - **APK 校验（1.2.0）**：`apksigner verify --print-certs` 通过，签名证书 `CN=FangKuaiXiaoXiaoLe, OU=Indie, O=PookyWu, C=CN`（SHA-256 `6dfcfcfcc2d6ab309e57dd27727a01a0492762665bb182bc8103bb47996630be`）；`aapt2 dump badging` 显示 `package name='com.pookywu.tetris' versionCode='6' versionName='1.2.0'`、`application-label:'方块消消乐'`，仅申请 `VIBRATE` 权限。
 - **模拟器验证（1.2.0）**：Android 14（API 34）x86_64 模拟器无窗口模式下先卸载旧调试签名版、再安装 1.2.0 正式签名包；启动页 → 开始游戏 → 硬降 → 自动演示 → 暂停/继续 → 清最高分确认框（含取消）全部正常，无崩溃日志，并据此产出 `store/screenshots/` 6 张商店截图。
+- **模拟器验证（1.3.0）**：全新安装首启弹出隐私弹窗（弹窗内「查看《隐私政策》」→ 系统浏览器打开 `cutepooky2015.github.io/.../privacy-policy.html`，返回后弹窗仍在）；点「同意并继续」→ 启动页（底部《隐私政策》入口可见，点击同样打开浏览器）→ 开始游戏正常；强杀重开不再弹窗；`pm clear` 清数据后重开再次弹窗，点「不同意并退出」回到桌面退出应用；无崩溃日志，产出 `store/screenshots/07-privacy-dialog.png`。
 
 ## 上架应用市场准备
 
@@ -164,6 +168,7 @@ tetris-android/
 - 正式发布签名：`build.ps1` 支持 `-KeystorePath/-KeyAlias/-StorePass`（环境变量亦可），本仓库 1.2.0 APK 即用发布签名构建
 - 应用更名「方块消消乐」，桌面名 / 启动页大标题 / 面板标题 / 退出确认文案已同步
 - 隐私政策：[`docs/privacy-policy.md`](docs/privacy-policy.md)，在线地址 `https://cutepooky2015.github.io/tetris-android/privacy-policy.html`
+- App 内隐私合规（1.3.0）：首次启动同意弹窗 + 启动页《隐私政策》入口（均用系统浏览器打开在线政策）
 - 512×512 图标：`store/icon-512.png`；商店截图 6 张（1080×2340）：`store/screenshots/`
 - 上架资料清单与文案模板：`store/README.md`
 - 软件著作权申请材料草稿：`docs/copyright/`

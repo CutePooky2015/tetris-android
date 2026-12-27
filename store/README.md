@@ -1,4 +1,4 @@
-# 应用市场素材与上架资料（方块消消乐 v1.2.0）
+# 应用市场素材与上架资料（方块消消乐 v1.3.0）
 
 ## 基本信息
 
@@ -6,8 +6,8 @@
 | --- | --- |
 | 应用名称 | 方块消消乐 |
 | 包名 | com.pookywu.tetris |
-| 版本 | 1.2.0（versionCode 6） |
-| 安装包 | `dist/Tetris-Android-v1.2.0.apk`（45,865 字节，正式发布签名） |
+| 版本 | 1.3.0（versionCode 7） |
+| 安装包 | `dist/Tetris-Android-v1.3.0.apk`（45,865 字节，正式发布签名） |
 | 适用平台 | Android 7.0 及以上（minSdk 24，targetSdk 34） |
 | 权限 | 仅 `VIBRATE`（震动） |
 | 分类 | 休闲益智 / 单机游戏 |
@@ -28,6 +28,7 @@
   4. `store/screenshots/04-auto-play.png` —— 自动演示（El-Tetris）
   5. `store/screenshots/05-paused.png` —— 暂停界面
   6. `store/screenshots/06-confirm-clear-high.png` —— 清最高分确认框
+  7. `store/screenshots/07-privacy-dialog.png` —— 首次启动隐私政策同意弹窗（1.3.0 新增）
 
 ## 文案模板
 

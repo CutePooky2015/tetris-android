@@ -53,6 +53,72 @@ public final class OverlayRenderer {
         canvas.drawText("声音：" + (v.sound.isMuted() ? "关" : "开"), x0, topBaseline(p, 932f), p);
     }
 
+    /** 首次启动的隐私政策同意弹窗（覆盖整页，显示在启动页之上）。 */
+    public static void drawPrivacyDialog(Canvas canvas) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // 全屏压暗
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xCC000000);
+        canvas.drawRect(0f, 0f, Layout.W, Layout.H, p);
+
+        float x0 = 36f, y0 = 170f, x1 = 540f, y1 = 664f;
+        float cx = (x0 + x1) / 2f;
+
+        p.setColor(Layout.BOX_BG);
+        canvas.drawRect(x0, y0, x1, y1, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2f);
+        p.setColor(Layout.ACCENT);
+        canvas.drawRect(x0, y0, x1, y1, p);
+
+        setText(p, 21f, Layout.TEXT, true, false, Paint.Align.CENTER);
+        canvas.drawText("隐私政策提示", cx, centerBaseline(p, y0 + 44f), p);
+
+        String[] lines = {
+            "欢迎使用「方块消消乐」！我们非常重视你的隐私：",
+            "· 不联网、不收集、不上传任何个人信息",
+            "· 无广告、无第三方 SDK、无统计与推送",
+            "· 仅申请「震动」权限用于游戏反馈",
+            "· 最高分只保存在本机，卸载即清除"
+        };
+        setText(p, 13f, Layout.SUB, false, false, Paint.Align.LEFT);
+        float ty = y0 + 96f;
+        for (int i = 0; i < lines.length; i++) {
+            canvas.drawText(lines[i], x0 + 30f, topBaseline(p, ty), p);
+            ty += 28f;
+        }
+
+        // 可点击的《隐私政策》链接
+        float linkCy = 478f;
+        setText(p, 15f, Layout.ACCENT, true, false, Paint.Align.CENTER);
+        canvas.drawText("查看《隐私政策》", cx, centerBaseline(p, linkCy), p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        canvas.drawLine(cx - 62f, linkCy + 12f, cx + 62f, linkCy + 12f, p);
+
+        // 「同意并继续」主按钮
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.ACCENT);
+        canvas.drawRect(Layout.PRIVACY_AGREE[0], Layout.PRIVACY_AGREE[1], Layout.PRIVACY_AGREE[2], Layout.PRIVACY_AGREE[3], p);
+        setText(p, 15f, Layout.BG, true, false, Paint.Align.CENTER);
+        canvas.drawText("同意并继续",
+                (Layout.PRIVACY_AGREE[0] + Layout.PRIVACY_AGREE[2]) / 2f,
+                centerBaseline(p, (Layout.PRIVACY_AGREE[1] + Layout.PRIVACY_AGREE[3]) / 2f), p);
+
+        // 「不同意并退出」次按钮
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.BUTTON_BG);
+        canvas.drawRect(Layout.PRIVACY_DISAGREE[0], Layout.PRIVACY_DISAGREE[1], Layout.PRIVACY_DISAGREE[2], Layout.PRIVACY_DISAGREE[3], p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f);
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(Layout.PRIVACY_DISAGREE[0], Layout.PRIVACY_DISAGREE[1], Layout.PRIVACY_DISAGREE[2], Layout.PRIVACY_DISAGREE[3], p);
+        setText(p, 15f, Layout.TEXT, true, false, Paint.Align.CENTER);
+        canvas.drawText("不同意并退出",
+                (Layout.PRIVACY_DISAGREE[0] + Layout.PRIVACY_DISAGREE[2]) / 2f,
+                centerBaseline(p, (Layout.PRIVACY_DISAGREE[1] + Layout.PRIVACY_DISAGREE[3]) / 2f), p);
+    }
+
     public static void drawOverlays(Canvas canvas, Paint p, GameView v) {
         if (v.confirmAction != null) {
             drawConfirm(canvas, p, v);

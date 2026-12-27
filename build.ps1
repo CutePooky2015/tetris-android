@@ -12,8 +12,8 @@ param(
     [string]$JdkHome = "",
     [string]$BuildToolsDir = "",
     [string]$AndroidJar = "",
-    [string]$VersionName = "1.2.0",
-    [int]$VersionCode = 6,
+    [string]$VersionName = "1.3.0",
+    [int]$VersionCode = 7,
     # Release signing (required for app stores; if omitted, uses the in-repo debug keystore for local testing only)
     # Env fallbacks: RELEASE_KEYSTORE / RELEASE_KEY_ALIAS / RELEASE_STORE_PASS / RELEASE_KEY_PASS
     [string]$KeystorePath = "",
