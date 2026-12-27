@@ -1,0 +1,7 @@
+# 构建中间产物（build.ps1 生成的 build/ 目录）
+build/
+# apksigner 生成的签名附属文件
+*.idsig
+# Python 缓存
+__pycache__/
+*.pyc
