@@ -1,0 +1,2387 @@
+【第 1 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+// ==================== ElTetris.java ====================
+package com.pookywu.tetris;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+public class ElTetris {
+
+    private static final double W_LANDING = -4.500158825082766;
+    private static final double W_ROWS = 3.4181268101392694;
+    private static final double W_ROW_TRANS = -3.2178882868487753;
+    private static final double W_COL_TRANS = -9.348695305445199;
+    private static final double W_HOLES = -7.899265427351652;
+    private static final double W_WELLS = -3.3855972247263626;
+
+    private static final int FULL = (1 << TetrisGame.COLS) - 1;
+    private static final int ROW_TRANS_MASK = (1 << (TetrisGame.COLS + 1)) - 1;
+
+    public static final class Ending {
+        public final double score;
+        public final int rot;
+        public final int x;
+
+        public Ending(double score, int rot, int x) {
+            this.score = score;
+            this.rot = rot;
+            this.x = x;
+        }
+    }
+
+    public static double evaluate(TetrisGame g, int targetRot, int targetX) {
+        int[] rows = rowsToBits(g);
+        int[] heights = heightsFromRows(rows);
+        Sim sim = dropOn(rows, heights, g.kind, targetRot, targetX);
+        return sim == null ? Double.NaN : scoreRows(sim.rows, sim.cleared, sim.landingHeight);
+    }
+
+    public static List<Ending> rankedEndings(TetrisGame g, int topK) {
+        int kinds = TetrisGame.PIECES[TetrisGame.kindIndex(g.kind)].length;
+        List<Ending> endings = new ArrayList<>();
+
+        for (int rot = 0; rot < kinds; rot++) {
+            int[][] cells = TetrisGame.PIECES[TetrisGame.kindIndex(g.kind)][rot];
+            int minC = Integer.MAX_VALUE, maxC = Integer.MIN_VALUE;
+            for (int[] cell : cells) {
+                minC = Math.min(minC, cell[0]);
+                maxC = Math.max(maxC, cell[0]);
+            }
+
+【第 2 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            for (int x = -minC; x <= TetrisGame.COLS - 1 - maxC; x++) {
+                double score = evaluate(g, rot, x);
+                if (!Double.isNaN(score)) {
+                    endings.add(new Ending(score, rot, x));
+                }
+            }
+        }
+
+        endings.sort(new Comparator<Ending>() {
+            @Override
+            public int compare(Ending e1, Ending e2) {
+                int cmp = Double.compare(e2.score, e1.score);
+                if (cmp != 0) return cmp;
+                cmp = Double.compare(Math.abs(e1.x - 4.5), Math.abs(e2.x - 4.5));
+                if (cmp != 0) return cmp;
+                cmp = Integer.compare(e1.rot, e2.rot);
+                if (cmp != 0) return cmp;
+                return Integer.compare(e1.x, e2.x);
+            }
+        });
+
+        return endings.subList(0, Math.min(topK, endings.size()));
+    }
+
+    public static List<String> planMoves(TetrisGame g, int targetRot, int targetX) {
+        List<String> moves = new ArrayList<>();
+        int len = TetrisGame.PIECES[TetrisGame.kindIndex(g.kind)].length;
+        int turns = ((targetRot - g.rot) % len + len) % len;
+        for (int i = 0; i < turns; i++) {
+            moves.add("rotate");
+        }
+        int dx = targetX - g.x;
+        if (dx > 0) {
+            for (int i = 0; i < dx; i++) {
+                moves.add("right");
+            }
+        } else if (dx < 0) {
+            for (int i = 0; i < -dx; i++) {
+                moves.add("left");
+            }
+        }
+        return moves;
+    }
+
+    private static int[] rowsToBits(TetrisGame g) {
+        int[] rows = new int[TetrisGame.ROWS];
+        for (int r = 0; r < TetrisGame.ROWS; r++) {
+            for (int c = 0; c < TetrisGame.COLS; c++) {
+                if (g.board[r][c] != ' ') {
+                    rows[r] |= 1 << c;
+
+【第 3 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+                }
+            }
+        }
+        return rows;
+    }
+
+    private static int[] heightsFromRows(int[] rows) {
+        int[] heights = new int[TetrisGame.COLS];
+        for (int c = 0; c < TetrisGame.COLS; c++) {
+            heights[c] = TetrisGame.ROWS;
+        }
+        for (int r = 0; r < TetrisGame.ROWS; r++) {
+            for (int c = 0; c < TetrisGame.COLS; c++) {
+                if (heights[c] == TetrisGame.ROWS && (rows[r] & (1 << c)) != 0) {
+                    heights[c] = r;
+                }
+            }
+        }
+        return heights;
+    }
+
+    private static Sim dropOn(int[] rows, int[] heights, char kind, int rot, int x) {
+        int[][] cells = TetrisGame.PIECES[TetrisGame.kindIndex(kind)][rot];
+        int y = TetrisGame.ROWS;
+        for (int[] cell : cells) {
+            int cx = cell[0], cy = cell[1];
+            int col = x + cx;
+            if (col < 0 || col >= TetrisGame.COLS) return null;
+            int limit = heights[col] - 1 - cy;
+            y = Math.min(y, limit);
+        }
+        if (y < 0) return null;
+
+        int[] newRows = rows.clone();
+        int[] landingRows = new int[cells.length];
+        for (int i = 0; i < cells.length; i++) {
+            int cx = cells[i][0], cy = cells[i][1];
+            int nr = y + cy;
+            landingRows[i] = nr;
+            newRows[nr] |= 1 << (x + cx);
+        }
+
+        double landingHeight = TetrisGame.ROWS - (min(landingRows) + max(landingRows)) / 2.0;
+        boolean[] clearedFlag = new boolean[TetrisGame.ROWS];
+        int cleared = 0;
+        for (int nr : landingRows) {
+            if (newRows[nr] == FULL && !clearedFlag[nr]) {
+                clearedFlag[nr] = true;
+                cleared++;
+            }
+
+【第 4 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        }
+
+        if (cleared > 0) {
+            int[] newRows2 = new int[TetrisGame.ROWS];
+            int index = cleared;
+            for (int r = 0; r < TetrisGame.ROWS; r++) {
+                if (!clearedFlag[r]) {
+                    newRows2[index++] = newRows[r];
+                }
+            }
+            newRows = newRows2;
+        }
+
+        return new Sim(newRows, cleared, landingHeight);
+    }
+
+    private static double scoreRows(int[] rows, int cleared, double landingHeight) {
+        int rowTrans = 0;
+        for (int r = 0; r < TetrisGame.ROWS; r++) {
+            rowTrans += Integer.bitCount((rows[r] ^ (rows[r] << 1)) & ROW_TRANS_MASK);
+        }
+
+        int colTrans = Integer.bitCount(rows[0]) + Integer.bitCount(rows[TetrisGame.ROWS - 1]);
+        for (int r = 1; r < TetrisGame.ROWS; r++) {
+            colTrans += Integer.bitCount(rows[r] ^ rows[r - 1]);
+        }
+
+        int seen = 0, holesMask = 0;
+        for (int r = 0; r < TetrisGame.ROWS; r++) {
+            holesMask |= seen & (~rows[r] & FULL);
+            seen |= rows[r];
+        }
+        int holes = Integer.bitCount(holesMask);
+
+        int[] run = new int[TetrisGame.COLS];
+        int wells = 0;
+        int topBit = 1 << (TetrisGame.COLS - 1);
+        for (int r = 0; r < TetrisGame.ROWS; r++) {
+            int empty = ~rows[r] & FULL;
+            int leftOk = ((rows[r] << 1) | 1) & FULL;
+            int rightOk = (rows[r] >> 1) | topBit;
+            int wm = empty & leftOk & rightOk;
+            for (int c = 0; c < TetrisGame.COLS; c++) {
+                if (((wm >> c) & 1) != 0) {
+                    run[c]++;
+                    wells += run[c];
+                } else {
+                    run[c] = 0;
+                }
+            }
+
+【第 5 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        }
+
+        return W_LANDING * landingHeight + W_ROWS * cleared + W_ROW_TRANS * rowTrans + W_COL_TRANS * colTrans + W_HOLES * holes + W_WELLS * wells;
+    }
+
+    private static int min(int[] array) {
+        int min = Integer.MAX_VALUE;
+        for (int value : array) {
+            if (value < min) min = value;
+        }
+        return min;
+    }
+
+    private static int max(int[] array) {
+        int max = Integer.MIN_VALUE;
+        for (int value : array) {
+            if (value > max) max = value;
+        }
+        return max;
+    }
+
+    private static class Sim {
+        int[] rows;
+        int cleared;
+        double landingHeight;
+
+        Sim(int[] rows, int cleared, double landingHeight) {
+            this.rows = rows;
+            this.cleared = cleared;
+            this.landingHeight = landingHeight;
+        }
+    }
+}
+// ==================== GameView.java ====================
+package com.pookywu.tetris;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.view.MotionEvent;
+import android.view.View;
+import java.io.File;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+
+【第 6 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+import java.util.List;
+
+public class GameView extends View {
+    private static final int TICK_MS = 40;
+    private static final int AI_STEP_MS = 45;
+    private static final int FLASH_MS = 160;
+    private static final int TRAIL_MS = 120;
+    private static final int LONG_PRESS_MS = 350;
+    private static final float TAP_SLOP = 16f;
+    private static final float SWIPE_STEP = Layout.CELL * 0.7f;
+    private static final float HARD_SWIPE = Layout.CELL * 0.9f;
+
+    public static final String VERSION = "1.2.0";
+
+    public static final class Trail {
+        public float x0, y0, x1, y1;
+        public int color;
+    }
+
+    TetrisGame game;
+    boolean showingStart = true;
+    boolean autoPlay, paused;
+    int seenPiece, gravAcc, restAcc, restResets, opAcc;
+    List<String> aiPlan;
+    int[] flashRows = new int[0];
+    long flashUntil;
+    List<Trail> trailRects = new ArrayList<>();
+    long trailUntil;
+    final ArrayDeque<String> comments = new ArrayDeque<>();
+    int commentCount;
+    int highScore;
+    String highAt = "";
+    String confirmAction;
+    boolean pausedBeforeDialog;
+    String noticeText = "";
+    long noticeUntil;
+    final SoundFx sound = new SoundFx();
+    final Quips quips = new Quips();
+    File highFile;
+    private Runnable exitListener;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean resumed = false, released = false;
+    private final Runnable tickRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!resumed || released) return;
+            tick();
+            handler.postDelayed(this, TICK_MS);
+        }
+    };
+
+【第 7 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    private Vibrator vibrator;
+    private boolean gestureActive, moved, longPressFired, consumed;
+    float downX, downY, lastStepX;
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (gestureActive && !moved && !longPressFired && !consumed) {
+                longPressFired = true;
+                consumed = true;
+                manualHold();
+            }
+        }
+    };
+
+    public GameView(Context context) {
+        super(context);
+        setBackgroundColor(Layout.BG);
+        game = new TetrisGame();
+        trailRects = new ArrayList<>();
+        aiPlan = new ArrayList<>();
+        vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        highFile = new File(context.getFilesDir(), "highscore.json");
+        HighScores.Record record = HighScores.load(highFile);
+        if (record != null) {
+            highScore = record.best;
+            highAt = record.at;
+        }
+        onNewPiece();
+    }
+
+    public void setExitListener(Runnable listener) {
+        this.exitListener = listener;
+    }
+
+    public void onHostResume() {
+        resumed = true;
+        handler.removeCallbacks(tickRunnable);
+        handler.postDelayed(tickRunnable, TICK_MS);
+    }
+
+    public void onHostPause() {
+        resumed = false;
+        handler.removeCallbacks(tickRunnable);
+        handler.removeCallbacks(longPressRunnable);
+        resetGesture();
+        if (!showingStart && !game.gameOver && !paused) {
+            paused = true;
+        }
+        saveHigh();
+        invalidate();
+
+【第 8 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    }
+
+    public void onHostDestroy() {
+        released = true;
+        resumed = false;
+        handler.removeCallbacksAndMessages(null);
+        sound.release();
+    }
+
+    public boolean handleBack() {
+        if (showingStart) {
+            // 启动页按返回键：直接退出应用
+            exitApp();
+            return true;
+        }
+        if (confirmAction != null) {
+            confirmCancel();
+            return true;
+        }
+        openConfirm("exit");
+        return true;
+    }
+
+    /** 启动页点「开始游戏」：进入游戏画面并开始计时。 */
+    private void startGame() {
+        if (!showingStart) return;
+        showingStart = false;
+        paused = false;
+        autoPlay = false;
+        confirmAction = null;
+        game.reset();
+        flashRows = new int[0];
+        flashUntil = 0;
+        trailRects.clear();
+        trailUntil = 0;
+        aiPlan.clear();
+        onNewPiece();
+        vibrate(20);
+        invalidate();
+    }
+
+    /** 启动页点「退出游戏」或按返回键：关闭界面。 */
+    private void exitApp() {
+        if (exitListener != null) {
+            exitListener.run();
+        } else if (getContext() instanceof Activity) {
+            ((Activity) getContext()).finish();
+        }
+    }
+
+
+【第 9 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    private void tick() {
+        if (showingStart) return;
+        syncPiece();
+        long now = SystemClock.uptimeMillis();
+        boolean dirty = false;
+        if (noticeUntil != 0 && now >= noticeUntil) {
+            noticeUntil = 0;
+            noticeText = "";
+            dirty = true;
+        }
+        if (!paused && !game.gameOver) {
+            if (flashUntil != 0 && now >= flashUntil) {
+                flashRows = new int[0];
+                flashUntil = 0;
+            }
+            if (trailUntil != 0 && now >= trailUntil) {
+                trailRects.clear();
+                trailUntil = 0;
+            }
+            if (autoPlay) {
+                stepAuto();
+            } else {
+                stepGravity();
+            }
+            dirty = true;
+        }
+        if (dirty) {
+            invalidate();
+        }
+    }
+
+    private void stepGravity() {
+        int interval = Math.max(90, 560 - (game.level - 1) * 45);
+        gravAcc += TICK_MS;
+        if (gravAcc >= interval) {
+            gravAcc = 0;
+            if (game.fall()) {
+                restAcc = 0;
+            }
+        }
+        if (game.isResting()) {
+            restAcc += TICK_MS;
+            if (restAcc >= TetrisGame.LOCK_DELAY_MS) {
+                int cleared = game.lock();
+                afterLock(0, cleared, false);
+            }
+        } else {
+            restAcc = 0;
+        }
+    }
+
+【第 10 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+
+    private void stepAuto() {
+        if (!aiPlan.isEmpty()) {
+            opAcc += TICK_MS;
+            if (opAcc < AI_STEP_MS) return;
+            opAcc = 0;
+            String op = aiPlan.remove(0);
+            if ("rotate".equals(op)) {
+                game.rotate(1);
+            } else if ("left".equals(op)) {
+                game.move(-1);
+            } else if ("right".equals(op)) {
+                game.move(1);
+            } else if ("hard".equals(op)) {
+                sound.play("drop");
+                int[] res = game.hardDrop();
+                afterLock(res[0], res[1], true);
+            }
+            return;
+        }
+        List<ElTetris.Ending> best = ElTetris.rankedEndings(game, 1);
+        if (best != null && !best.isEmpty()) {
+            aiPlan.clear();
+            aiPlan.addAll(ElTetris.planMoves(game, best.get(0).rot, best.get(0).x));
+            aiPlan.add("hard");
+        }
+    }
+
+    public void onNewPiece() {
+        seenPiece = game.pieceCount;
+        gravAcc = restAcc = restResets = opAcc = 0;
+        aiPlan.clear();
+    }
+
+    private void syncPiece() {
+        if (game.pieceCount != seenPiece) {
+            onNewPiece();
+        }
+    }
+
+    private void afterLock(int dist, int cleared, boolean silentLock) {
+        restAcc = 0;
+        gravAcc = 0;
+        if (cleared > 0) {
+            flashRows = game.lastClearedRows == null ? new int[0] : game.lastClearedRows.clone();
+            flashUntil = SystemClock.uptimeMillis() + FLASH_MS;
+            sound.play(cleared >= 4 ? "tetris" : "clear");
+            vibrate(cleared >= 4 ? 45 : 30);
+            addComment(quips.lineQuip(cleared, game.combo));
+        } else if (!silentLock && !game.gameOver) {
+
+【第 11 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            sound.play("lock");
+            vibrate(12);
+        }
+        if (game.score > highScore) {
+            highScore = game.score;
+            highAt = HighScores.nowStamp();
+            saveHigh();
+        }
+        if (game.gameOver) {
+            sound.play("over");
+            vibrate(90);
+            addComment(quips.gameOverQuip(game.score));
+        }
+        syncPiece();
+    }
+
+    private void addComment(String text) {
+        comments.addLast(text);
+        while (comments.size() > 3) {
+            comments.removeFirst();
+        }
+        commentCount++;
+        sound.play("comment");
+    }
+
+    private void saveHigh() {
+        HighScores.save(highFile, highScore, highAt);
+    }
+
+    /** 自动演示期间玩家一旦手动操作，立刻接管为手动模式。 */
+    private void takeOverFromAuto() {
+        autoPlay = false;
+        aiPlan.clear();
+        opAcc = 0;
+        invalidate();
+    }
+
+    private void manualMove(int dx) {
+        if (showingStart || paused || game.gameOver || confirmAction != null) return;
+        if (autoPlay) takeOverFromAuto();
+        boolean refreshed = false;
+        if (game.move(dx)) {
+            sound.play("move");
+            vibrate(10);
+            refreshed = true;
+        }
+        afterManual(refreshed);
+    }
+
+    private void manualRotate() {
+
+【第 12 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        if (showingStart || paused || game.gameOver || confirmAction != null) return;
+        if (autoPlay) takeOverFromAuto();
+        boolean refreshed = false;
+        if (game.rotate(1)) {
+            sound.play("rotate");
+            vibrate(14);
+            refreshed = true;
+        }
+        afterManual(refreshed);
+    }
+
+    private void manualHold() {
+        if (showingStart || paused || game.gameOver || confirmAction != null) return;
+        if (autoPlay) takeOverFromAuto();
+        if (game.hold()) {
+            sound.play("hold");
+            vibrate(18);
+            onNewPiece();
+            invalidate();
+        }
+    }
+
+    private void manualHard() {
+        if (showingStart || paused || game.gameOver || confirmAction != null) return;
+        if (autoPlay) takeOverFromAuto();
+        int[] res = game.hardDrop();
+        int dist = res[0], cleared = res[1];
+        if (dist >= 3) {
+            trailRects = buildTrail(game.lastDropKind, game.lastDropRot, game.lastDropX, game.lastDropStartY, game.lastDropDist);
+            trailUntil = SystemClock.uptimeMillis() + TRAIL_MS;
+        }
+        sound.play("drop");
+        vibrate(24);
+        afterLock(dist, cleared, true);
+        invalidate();
+    }
+
+    private void afterManual(boolean refreshed) {
+        if (refreshed && game.isResting() && restResets < TetrisGame.MAX_LOCK_RESETS) {
+            restAcc = 0;
+            restResets++;
+        }
+        syncPiece();
+        invalidate();
+    }
+
+    private List<Trail> buildTrail(char kind, int rot, int x, int startY, int dist) {
+        int[][] cells = TetrisGame.PIECES[TetrisGame.kindIndex(kind)][rot];
+        int color = TetrisGame.COLORS[TetrisGame.kindIndex(kind)];
+        List<Trail> rects = new ArrayList<>();
+
+【第 13 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        for (int[] cell : cells) {
+            int cx = cell[0], cy = cell[1];
+            int col = x + cx;
+            if (col < 0 || col >= TetrisGame.COLS) continue;
+            int top = Math.max(0, startY + cy);
+            int bottom = Math.min(TetrisGame.ROWS - 1, startY + cy + dist);
+            if (bottom - top < 1) continue;
+            float x0 = Layout.PAD + col * Layout.CELL;
+            Trail t = new Trail();
+            t.x0 = x0 + 3;
+            t.y0 = Layout.PAD + top * Layout.CELL + 3;
+            t.x1 = x0 + Layout.CELL - 3;
+            t.y1 = Layout.PAD + bottom * Layout.CELL + Layout.CELL - 3;
+            t.color = color;
+            rects.add(t);
+        }
+        return rects;
+    }
+
+    private void performButton(int btn) {
+        switch (btn) {
+            case Layout.BTN_LEFT:
+                manualMove(-1);
+                break;
+            case Layout.BTN_RIGHT:
+                manualMove(1);
+                break;
+            case Layout.BTN_ROTATE:
+                manualRotate();
+                break;
+            case Layout.BTN_HOLD:
+                manualHold();
+                break;
+            case Layout.BTN_HARD:
+                manualHard();
+                break;
+            case Layout.BTN_AUTO:
+                toggleAuto();
+                break;
+            case Layout.BTN_PAUSE:
+                togglePause();
+                break;
+            case Layout.BTN_MUTE:
+                sound.toggleMute();
+                vibrate(12);
+                break;
+            case Layout.BTN_RESTART:
+                restart();
+                break;
+            case Layout.BTN_CLEAR_HIGH:
+
+【第 14 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+                requestClearHigh();
+                break;
+        }
+        invalidate();
+    }
+
+    private void toggleAuto() {
+        if (confirmAction != null) return;
+        autoPlay = !autoPlay;
+        paused = false;
+        aiPlan.clear();
+        opAcc = gravAcc = restAcc = restResets = 0;
+        vibrate(16);
+        invalidate();
+    }
+
+    private void togglePause() {
+        if (confirmAction != null) return;
+        if (!game.gameOver) {
+            paused = !paused;
+            vibrate(16);
+            invalidate();
+        }
+    }
+
+    private void restart() {
+        if (confirmAction != null) return;
+        game.reset();
+        paused = false;
+        autoPlay = false;
+        flashRows = new int[0];
+        flashUntil = 0;
+        trailRects.clear();
+        trailUntil = 0;
+        aiPlan.clear();
+        onNewPiece();
+        vibrate(24);
+        invalidate();
+    }
+
+    private void requestClearHigh() {
+        if (confirmAction != null) return;
+        if (highScore <= 0) {
+            showNotice("最高分已是 0");
+            return;
+        }
+        openConfirm("clear_high");
+    }
+
+    private void openConfirm(String action) {
+
+【第 15 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        if (confirmAction != null) return;
+        confirmAction = action;
+        pausedBeforeDialog = paused;
+        paused = true;
+        vibrate(18);
+        invalidate();
+    }
+
+    private void confirmYes() {
+        String action = confirmAction;
+        if (action == null) return;
+        if ("exit".equals(action)) {
+            confirmAction = null;
+            if (exitListener != null) {
+                exitListener.run();
+            } else if (getContext() instanceof Activity) {
+                ((Activity) getContext()).finish();
+            }
+            return;
+        }
+        confirmAction = null;
+        highScore = 0;
+        highAt = "";
+        saveHigh();
+        paused = pausedBeforeDialog;
+        showNotice("最高分已清除");
+    }
+
+    private void confirmCancel() {
+        if (confirmAction == null) return;
+        confirmAction = null;
+        paused = pausedBeforeDialog;
+        invalidate();
+    }
+
+    private void showNotice(String text) {
+        noticeText = text;
+        noticeUntil = SystemClock.uptimeMillis() + 1600;
+        invalidate();
+    }
+
+    private void vibrate(long ms) {
+        if (vibrator == null || !vibrator.hasVibrator()) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                vibrator.vibrate(ms);
+            }
+        } catch (Throwable ignored) {
+
+【第 16 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        }
+    }
+
+    private float toLogicalX(float px) {
+        float w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return 0;
+        float s = Math.min(w / Layout.W, h / Layout.H);
+        float ox = (w - Layout.W * s) / 2f;
+        return (px - ox) / s;
+    }
+
+    private float toLogicalY(float py) {
+        float w = getWidth(), h = getHeight();
+        if (w <= 0 || h <= 0) return 0;
+        float s = Math.min(w / Layout.W, h / Layout.H);
+        float oy = (h - Layout.H * s) / 2f;
+        return (py - oy) / s;
+    }
+
+    private void resetGesture() {
+        gestureActive = false;
+        moved = false;
+        longPressFired = false;
+        consumed = false;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        float lx = toLogicalX(ev.getX()), ly = toLogicalY(ev.getY());
+        switch (ev.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                resetGesture();
+                downX = lx;
+                downY = ly;
+                lastStepX = lx;
+                if (showingStart) {
+                    if (Layout.inRect(lx, ly, Layout.START_BTN)) {
+                        startGame();
+                    } else if (Layout.inRect(lx, ly, Layout.QUIT_BTN)) {
+                        exitApp();
+                    }
+                    return true;
+                }
+                if (confirmAction != null) {
+                    if (Layout.inRect(lx, ly, Layout.DIALOG_YES)) {
+                        confirmYes();
+                    } else if (Layout.inRect(lx, ly, Layout.DIALOG_NO)) {
+                        confirmCancel();
+                    }
+                    return true;
+
+【第 17 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+                }
+                int btn = Layout.hitButton(lx, ly);
+                if (btn >= 0) {
+                    performButton(btn);
+                    return true;
+                }
+                // 除底部按钮与对话框外，整个画布（棋盘、面板、空白区）都支持手势，不再依赖单指 pointerId
+                gestureActive = true;
+                handler.postDelayed(longPressRunnable, LONG_PRESS_MS);
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if (!gestureActive || longPressFired) return true;
+                lx = toLogicalX(ev.getX());
+                ly = toLogicalY(ev.getY());
+                float dxTotal = lx - downX, dyTotal = ly - downY;
+                if (!moved && Math.hypot(dxTotal, dyTotal) > TAP_SLOP) {
+                    moved = true;
+                    handler.removeCallbacks(longPressRunnable);
+                }
+                if (consumed) return true;
+                if (Math.abs(dxTotal) >= Math.abs(dyTotal)) {
+                    while (lx - lastStepX >= SWIPE_STEP) {
+                        lastStepX += SWIPE_STEP;
+                        manualMove(1);
+                    }
+                    while (lastStepX - lx >= SWIPE_STEP) {
+                        lastStepX -= SWIPE_STEP;
+                        manualMove(-1);
+                    }
+                } else if (dyTotal > HARD_SWIPE) {
+                    consumed = true;
+                    manualHard();
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+                handler.removeCallbacks(longPressRunnable);
+                if (gestureActive) {
+                    if (!moved && !longPressFired && !consumed) {
+                        manualRotate();
+                    }
+                    resetGesture();
+                    invalidate();
+                }
+                return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                // 多指时保守地取消当前手势，避免误触
+                handler.removeCallbacks(longPressRunnable);
+                resetGesture();
+                invalidate();
+                return true;
+
+【第 18 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            case MotionEvent.ACTION_CANCEL:
+                handler.removeCallbacks(longPressRunnable);
+                resetGesture();
+                invalidate();
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        float w = getWidth(), h = getHeight();
+        canvas.drawColor(Layout.BG);
+        float scale = Math.min(w / Layout.W, h / Layout.H);
+        float ox = (w - Layout.W * scale) / 2f, oy = (h - Layout.H * scale) / 2f;
+        canvas.save();
+        canvas.translate(ox, oy);
+        canvas.scale(scale, scale);
+        if (showingStart) {
+            StartRenderer.draw(canvas, this);
+        } else {
+            Renderer.draw(canvas, this);
+        }
+        canvas.restore();
+    }
+}
+// ==================== HighScores.java ====================
+package com.pookywu.tetris;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class HighScores {
+
+    public static final class Record {
+        public final int best;
+        public final String at;
+
+        public Record(int best, String at) {
+            this.best = best;
+            this.at = at;
+        }
+    }
+
+
+【第 19 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    public static Record load(File file) {
+        if (file == null || !file.isFile()) {
+            return new Record(0, "");
+        }
+
+        try {
+            String content = new String(readAll(file), StandardCharsets.UTF_8);
+            content = content.replaceFirst("^\uFEFF", ""); // Remove BOM if present
+
+            Pattern bestPattern = Pattern.compile("\"best\"\\s*:\\s*(-?\\d+)");
+            Matcher bestMatcher = bestPattern.matcher(content);
+            int best = bestMatcher.find() ? Integer.parseInt(bestMatcher.group(1)) : 0;
+            best = Math.max(0, best);
+
+            Pattern atPattern = Pattern.compile("\"at\"\\s*:\\s*\"([^\"]*)\"");
+            Matcher atMatcher = atPattern.matcher(content);
+            String at = atMatcher.find() ? atMatcher.group(1) : "";
+
+            if (best > 0 && at.isEmpty()) {
+                at = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(file.lastModified()));
+            }
+
+            return best > 0 ? new Record(best, at) : new Record(0, "");
+        } catch (Exception e) {
+            return new Record(0, "");
+        }
+    }
+
+    public static void save(File file, int best, String at) {
+        if (file == null) {
+            return;
+        }
+
+        int b = Math.max(0, best);
+        String t = b > 0 && at != null ? at : "";
+
+        // JSON escape
+        t = t.replace("\\", "\\\\")
+             .replace("\"", "\\\"")
+             .replace("\n", "\\n")
+             .replace("\r", "\\r")
+             .replace("\t", "\\t");
+
+        String json = "{\"best\":" + b + ",\"at\":\"" + t + "\"}";
+
+        try {
+            File parent = file.getParentFile();
+            if (parent != null && !parent.exists()) {
+                parent.mkdirs();
+            }
+
+【第 20 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            FileOutputStream out = new FileOutputStream(file);
+            try {
+                out.write(json.getBytes(StandardCharsets.UTF_8));
+            } finally {
+                out.close();
+            }
+        } catch (Exception e) {
+            // Swallow all exceptions
+        }
+    }
+
+    private static byte[] readAll(File file) throws IOException {
+        FileInputStream in = new FileInputStream(file);
+        try {
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] chunk = new byte[1024];
+            int n;
+            while ((n = in.read(chunk)) != -1) {
+                buf.write(chunk, 0, n);
+            }
+            return buf.toByteArray();
+        } finally {
+            in.close();
+        }
+    }
+
+    public static String nowStamp() {
+        return new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date());
+    }
+}
+// ==================== Layout.java ====================
+package com.pookywu.tetris;
+
+public final class Layout {
+    private Layout() {}
+
+    public static final float W = 576f;
+    public static final float H = 1024f;
+    public static final float PAD = 16f;
+    public static final float CELL = 34f;
+    public static final float COLS = 10f;
+    public static final float ROWS = 20f;
+    public static final float BOARD_W = 340f;   // COLS * CELL
+    public static final float BOARD_H = 680f;   // ROWS * CELL
+    public static final float PANEL_X = 372f;
+    public static final float PANEL_W = 188f;
+    public static final float FOOTER_X = 16f;
+    public static final float FOOTER_Y = 712f;
+    public static final float FOOTER_W = 544f;
+    public static final float FOOTER_H = 296f;
+
+【第 21 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+
+    // 颜色（ARGB）
+    public static final int BG = 0xFF0b1220;
+    public static final int PANEL_BG = 0xFF111c33;
+    public static final int GRID = 0xFF1e293b;
+    public static final int TEXT = 0xFFe2e8f0;
+    public static final int MUTED = 0xFF8aa0c0;
+    public static final int ACCENT = 0xFF38bdf8;
+    public static final int BOX_BG = 0xFF0f172a;
+    public static final int BORDER = 0xFF334155;
+    public static final int SUB = 0xFFcbd5e1;      // 次要文字
+    public static final int DIM = 0xFF64748b;      // 更暗文字
+    public static final int COMMENT_OLD = 0xFF94a3b8;
+    public static final int BUTTON_BG = 0xFF1c2b48;
+    public static final int DANGER = 0xFFdc2626;
+    public static final int WARN = 0xFFd97706;
+    public static final int GREEN = 0xFF4ade80;
+    public static final int RED = 0xFFf87171;
+
+    // 底部触控按钮：{x0, y0, x1, y1}
+    public static final int BTN_LEFT = 0;
+    public static final int BTN_RIGHT = 1;
+    public static final int BTN_ROTATE = 2;
+    public static final int BTN_HOLD = 3;
+    public static final int BTN_HARD = 4;
+    public static final int BTN_AUTO = 5;
+    public static final int BTN_PAUSE = 6;
+    public static final int BTN_MUTE = 7;
+    public static final int BTN_RESTART = 8;
+    public static final int BTN_CLEAR_HIGH = 9;
+    public static final float[][] BUTTONS = {
+        {28f, 728f, 124f, 794f},
+        {130f, 728f, 226f, 794f},
+        {232f, 728f, 324f, 794f},
+        {28f, 804f, 124f, 870f},
+        {130f, 804f, 226f, 870f},
+        {232f, 804f, 324f, 870f},
+        {28f, 880f, 98f, 924f},
+        {104f, 880f, 174f, 924f},
+        {180f, 880f, 250f, 924f},
+        {256f, 880f, 324f, 924f}
+    };
+    public static final String[] BUTTON_LABELS = {"←", "→", "旋转", "暂存", "硬降", "自动", "暂停", "静音", "重开", "清最高"};
+
+    // 游戏内确认框（位于棋盘区域内）的按钮矩形 {x0, y0, x1, y1}
+    public static final float[] DIALOG_YES = {48f, 396f, 162f, 432f};
+    public static final float[] DIALOG_NO = {210f, 396f, 324f, 432f};
+
+    // 启动页按钮矩形 {x0, y0, x1, y1}：两个按钮同尺寸 320x88
+    public static final float[] START_BTN = {128f, 560f, 448f, 648f};
+
+【第 22 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    public static final float[] QUIT_BTN = {128f, 676f, 448f, 764f};
+
+    // 点 (x, y) 是否在矩形 r 内
+    public static boolean inRect(float x, float y, float[] r) {
+        return x >= r[0] && x <= r[2] && y >= r[1] && y <= r[3];
+    }
+
+    // 返回命中的按钮下标（0..9），没命中返回 -1
+    public static int hitButton(float x, float y) {
+        for (int i = 0; i < BUTTONS.length; i++) {
+            if (inRect(x, y, BUTTONS[i])) {
+                return i;
+            }
+        }
+        return -1;
+    }
+}
+// ==================== MainActivity.java ====================
+package com.pookywu.tetris;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.view.WindowManager;
+
+public class MainActivity extends Activity {
+    private GameView gameView;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // 1) 屏幕常亮
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // 2) 透明状态栏/导航栏
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        // 3) API 28+ 让内容延伸到刘海区域
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            getWindow().getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+        }
+        // 4) gameView = new GameView(this); gameView.setExitListener(new Runnable() { public void run() { finish(); } }); setContentView(gameView);
+        gameView = new GameView(this);
+        gameView.setExitListener(new Runnable() {
+            @Override
+            public void run() {
+                finish();
+
+【第 23 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            }
+        });
+        setContentView(gameView);
+        // 5) applyImmersive();
+        applyImmersive();
+    }
+
+    private void applyImmersive() {
+        // API 30+：getWindow().setDecorFitsSystemWindows(false)；WindowInsetsController c = getWindow().getInsetsController()；c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars())；c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE)；
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            // API 24..29：getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)；
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                    View.SYSTEM_UI_FLAG_FULLSCREEN |
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            );
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) applyImmersive();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        applyImmersive();
+        if (gameView != null) gameView.onHostResume();
+    }
+
+    @Override
+    protected void onPause() {
+        if (gameView != null) gameView.onHostPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+
+【第 24 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        if (gameView != null) gameView.onHostDestroy();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (gameView != null && gameView.handleBack()) return;
+        super.onBackPressed();
+    }
+}
+// ==================== OverlayRenderer.java ====================
+package com.pookywu.tetris;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.os.SystemClock;
+import java.util.Iterator;
+
+public final class OverlayRenderer {
+    private OverlayRenderer() {}
+
+    public static void drawFooterRight(Canvas canvas, Paint p, GameView v) {
+        float x0 = 348f;
+        setText(p, 12f, Layout.MUTED, true, false, Paint.Align.LEFT);
+        canvas.drawText("游戏点评", x0, topBaseline(p, 730f), p);
+
+        if (v.comments.isEmpty()) {
+            setText(p, 12f, Layout.DIM, false, false, Paint.Align.LEFT);
+            canvas.drawText("（消行或结束时自动点评）", x0, topBaseline(p, 756f), p);
+        } else {
+            Iterator<String> it = v.comments.descendingIterator();
+            int idx = 0;
+            while (it.hasNext() && idx < 3) {
+                String text = it.next();
+                if (text != null && text.length() > 14) {
+                    text = text.substring(0, 13) + "…";
+                }
+                setText(p, 13f, idx == 0 ? Layout.TEXT : Layout.COMMENT_OLD, idx == 0, false, Paint.Align.LEFT);
+                canvas.drawText(text, x0, topBaseline(p, 756f + idx * 28f), p);
+                idx++;
+            }
+        }
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.GRID);
+        canvas.drawLine(x0, 834f, x0 + 200f, 834f, p);
+
+
+【第 25 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        setText(p, 10.5f, Layout.MUTED, true, false, Paint.Align.LEFT);
+        canvas.drawText("本局数据", x0, topBaseline(p, 848f), p);
+
+        setText(p, 12f, Layout.SUB, false, false, Paint.Align.LEFT);
+        canvas.drawText("已落块 " + v.game.pieceCount + " · 点评 " + v.commentCount + " 条", x0, topBaseline(p, 866f), p);
+
+        setText(p, 10.5f, Layout.DIM, false, false, Paint.Align.LEFT);
+        canvas.drawText("自动策略 El-Tetris · 离线运行", x0, topBaseline(p, 886f), p);
+
+        setText(p, 14f, v.autoPlay ? Layout.GREEN : Layout.TEXT, true, false, Paint.Align.LEFT);
+        canvas.drawText(v.autoPlay ? "自动演示 · El-Tetris" : "手动操作", x0, topBaseline(p, 908f), p);
+
+        setText(p, 12f, Layout.MUTED, false, false, Paint.Align.LEFT);
+        canvas.drawText("声音：" + (v.sound.isMuted() ? "关" : "开"), x0, topBaseline(p, 932f), p);
+    }
+
+    public static void drawOverlays(Canvas canvas, Paint p, GameView v) {
+        if (v.confirmAction != null) {
+            drawConfirm(canvas, p, v);
+        } else if (v.paused || v.game.gameOver) {
+            drawPauseOverlay(canvas, p, v);
+        }
+        if (v.noticeUntil > SystemClock.uptimeMillis() && v.noticeText != null && !v.noticeText.isEmpty()) {
+            drawNotice(canvas, p, v);
+        }
+    }
+
+    private static void drawPauseOverlay(Canvas canvas, Paint p, GameView v) {
+        float cx = Layout.PAD + Layout.BOARD_W / 2f;
+        float cy = Layout.PAD + Layout.BOARD_H / 2f;
+
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.BG);
+        canvas.drawRect(Layout.PAD, cy - 50f, Layout.PAD + Layout.BOARD_W, cy + 50f, p);
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(Layout.PAD, cy - 50f, Layout.PAD + Layout.BOARD_W, cy + 50f, p);
+
+        setText(p, 29f, v.game.gameOver ? Layout.RED : Layout.ACCENT, true, false, Paint.Align.CENTER);
+        canvas.drawText(v.game.gameOver ? "游戏结束" : "已暂停", cx, centerBaseline(p, cy - 18f), p);
+
+        setText(p, 13.3f, Layout.TEXT, false, false, Paint.Align.CENTER);
+        if (v.game.gameOver) {
+            canvas.drawText("得分 " + v.game.score + " · 最高 " + v.highScore, cx, centerBaseline(p, cy + 14f), p);
+            canvas.drawText("点「重开」再来一局", cx, centerBaseline(p, cy + 34f), p);
+        } else {
+            canvas.drawText("点「暂停」继续", cx, centerBaseline(p, cy + 14f), p);
+        }
+
+【第 26 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    }
+
+    private static void drawConfirm(Canvas canvas, Paint p, GameView v) {
+        float x0 = 36f, y0 = 268f, x1 = 336f, y1 = 444f, cx = 186f;
+        boolean exit = "exit".equals(v.confirmAction);
+
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x99000000);
+        canvas.drawRect(Layout.PAD, Layout.PAD, Layout.PAD + Layout.BOARD_W, Layout.PAD + Layout.BOARD_H, p);
+
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(x0 - 2f, y0 - 2f, x1 + 2f, y1 + 2f, p);
+
+        p.setColor(Layout.BOX_BG);
+        canvas.drawRect(x0, y0, x1, y1, p);
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2f);
+        p.setColor(Layout.ACCENT);
+        canvas.drawRect(x0, y0, x1, y1, p);
+
+        setText(p, 18.5f, Layout.TEXT, true, false, Paint.Align.CENTER);
+        canvas.drawText(exit ? "退出游戏？" : "清除最高分？", cx, centerBaseline(p, y0 + 30f), p);
+
+        setText(p, 12f, Layout.MUTED, false, false, Paint.Align.CENTER);
+        canvas.drawText(exit ? "确定要退出游戏吗？" : ("当前最高分 " + v.highScore + "，确定清零吗？"), cx, centerBaseline(p, y0 + 68f), p);
+
+        setText(p, 10.5f, Layout.DIM, false, false, Paint.Align.CENTER);
+        canvas.drawText("点按下方按钮确认或取消", cx, centerBaseline(p, y0 + 108f), p);
+
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(exit ? Layout.DANGER : Layout.WARN);
+        canvas.drawRect(Layout.DIALOG_YES[0], Layout.DIALOG_YES[1], Layout.DIALOG_YES[2], Layout.DIALOG_YES[3], p);
+        setText(p, 12f, Color.WHITE, true, false, Paint.Align.CENTER);
+        canvas.drawText(exit ? "确定退出" : "确定清除", (Layout.DIALOG_YES[0] + Layout.DIALOG_YES[2]) / 2f, centerBaseline(p, (Layout.DIALOG_YES[1] + Layout.DIALOG_YES[3]) / 2f), p);
+
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(Layout.DIALOG_NO[0], Layout.DIALOG_NO[1], Layout.DIALOG_NO[2], Layout.DIALOG_NO[3], p);
+        setText(p, 12f, Layout.TEXT, true, false, Paint.Align.CENTER);
+        canvas.drawText("取消", (Layout.DIALOG_NO[0] + Layout.DIALOG_NO[2]) / 2f, centerBaseline(p, (Layout.DIALOG_NO[1] + Layout.DIALOG_NO[3]) / 2f), p);
+    }
+
+    private static void drawNotice(Canvas canvas, Paint p, GameView v) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.BOX_BG);
+        canvas.drawRect(62f, 26f, 310f, 58f, p);
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.ACCENT);
+
+【第 27 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        canvas.drawRect(62f, 26f, 310f, 58f, p);
+
+        setText(p, 13f, Layout.TEXT, true, false, Paint.Align.CENTER);
+        canvas.drawText(v.noticeText, 186f, centerBaseline(p, 42f), p);
+    }
+
+    private static void setText(Paint p, float size, int color, boolean bold, boolean mono, Paint.Align align) {
+        p.setAntiAlias(true);
+        p.setTypeface(Typeface.create(mono ? "monospace" : "sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        p.setTextSize(size);
+        p.setColor(color);
+        p.setTextAlign(align);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private static float topBaseline(Paint p, float topY) {
+        return topY - p.getFontMetrics().top;
+    }
+
+    private static float centerBaseline(Paint p, float cy) {
+        return cy - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+    }
+}
+// ==================== Quips.java ====================
+package com.pookywu.tetris;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+public class Quips {
+    private Random rng;
+    private String lastQuip;
+
+    private static final Map<Integer, List<String>> CLEAR_QUIPS = new HashMap<>();
+    private static final List<String> COMBO_QUIPS = new ArrayList<>();
+    private static final Map<Integer, List<String>> OVER_QUIPS = new HashMap<>();
+
+    static {
+        CLEAR_QUIPS.put(1, Arrays.asList("单行消除，稳扎稳打！", "稳稳的一行，节奏不错！", "小步快跑，先消一行！", "一行的快乐，也很实在。"));
+        CLEAR_QUIPS.put(2, Arrays.asList("双行消除，手感在线！", "一箭双雕，漂亮！", "两行一起消，效率翻倍！", "双连消，节奏起来了！"));
+        CLEAR_QUIPS.put(3, Arrays.asList("三行消除，全场瞩目！", "三行连消，行云流水！", "一次三行，太顶了！"));
+        CLEAR_QUIPS.put(4, Arrays.asList("四连消！直接封神！", "TETRIS！满屏震撼！", "四行全清，全场起立！"));
+
+        COMBO_QUIPS.add("连击 x{n}，根本停不下来！");
+        COMBO_QUIPS.add("连续消行 x{n}，太丝滑了！");
+        COMBO_QUIPS.add("{n} 连击！手感和运气都在！");
+
+【第 28 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        COMBO_QUIPS.add("连击 x{n}，稳住别浪！");
+
+        OVER_QUIPS.put(5000, Arrays.asList("5000+ 高分收场，太强了！", "这分数，值得炫耀一下！"));
+        OVER_QUIPS.put(1500, Arrays.asList("分数不错，下次冲更高！", "稳稳上分，表现很棒！"));
+        OVER_QUIPS.put(300, Arrays.asList("稳中有进，继续加油！", "手感渐佳，再来一局！"));
+        OVER_QUIPS.put(0, Arrays.asList("新手上路，再来一局！", "别灰心，下一局更精彩！"));
+    }
+
+    public Quips() {
+        this(new Random());
+    }
+
+    public Quips(Random rng) {
+        this.rng = rng;
+    }
+
+    private String pick(List<String> pool) {
+        List<String> choices = new ArrayList<>(pool);
+        if (choices.size() > 1 && lastQuip != null && choices.contains(lastQuip)) {
+            choices.remove(lastQuip);
+        }
+        lastQuip = choices.get(rng.nextInt(choices.size()));
+        return lastQuip;
+    }
+
+    public String lineQuip(int cleared, int combo) {
+        if (combo > 0) {
+            List<String> comboChoices = new ArrayList<>();
+            for (String template : COMBO_QUIPS) {
+                comboChoices.add(template.replace("{n}", String.valueOf(combo + 1)));
+            }
+            return pick(comboChoices);
+        } else {
+            int key = Math.min(Math.max(cleared, 1), 4);
+            return pick(CLEAR_QUIPS.get(key));
+        }
+    }
+
+    public String gameOverQuip(int score) {
+        if (score >= 5000) {
+            return pick(OVER_QUIPS.get(5000));
+        } else if (score >= 1500) {
+            return pick(OVER_QUIPS.get(1500));
+        } else if (score >= 300) {
+            return pick(OVER_QUIPS.get(300));
+        } else {
+            return pick(OVER_QUIPS.get(0));
+        }
+    }
+}
+
+【第 29 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+// ==================== Renderer.java ====================
+package com.pookywu.tetris;
+
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.DashPathEffect;
+
+public final class Renderer {
+    private Renderer() {}
+
+    public static void draw(Canvas canvas, GameView v) {
+        TetrisGame g = v.game;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        // 棋盘底
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.BOX_BG);
+        canvas.drawRect(Layout.PAD - 2, Layout.PAD - 2, Layout.PAD + Layout.BOARD_W + 2, Layout.PAD + Layout.BOARD_H + 2, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2f);
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(Layout.PAD - 2, Layout.PAD - 2, Layout.PAD + Layout.BOARD_W + 2, Layout.PAD + Layout.BOARD_H + 2, p);
+
+        // 网格
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.GRID);
+        for (int i = 1; i < Layout.COLS; i++) {
+            canvas.drawLine(Layout.PAD + i * Layout.CELL, Layout.PAD, Layout.PAD + i * Layout.CELL, Layout.PAD + Layout.BOARD_H, p);
+        }
+        for (int j = 1; j < Layout.ROWS; j++) {
+            canvas.drawLine(Layout.PAD, Layout.PAD + j * Layout.CELL, Layout.PAD + Layout.BOARD_W, Layout.PAD + j * Layout.CELL, p);
+        }
+
+        // 已锁定方块
+        for (int r = 0; r < Layout.ROWS; r++) {
+            for (int c = 0; c < Layout.COLS; c++) {
+                char ch = g.board[r][c];
+                if (ch != ' ') {
+                    block(canvas, p, Layout.PAD + c * Layout.CELL, Layout.PAD + r * Layout.CELL, TetrisGame.COLORS[TetrisGame.kindIndex(ch)], Layout.CELL);
+                }
+            }
+        }
+
+        // 硬降拖影
+        for (GameView.Trail t : v.trailRects) {
+            p.setStyle(Paint.Style.FILL);
+
+【第 30 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            p.setColor(t.color);
+            p.setAlpha(128);
+            canvas.drawRect(t.x0, t.y0, t.x1, t.y1, p);
+            p.setAlpha(255);
+        }
+
+        if (!g.gameOver) {
+            // 幽灵落点
+            int gy = g.ghostY();
+            int[][] cells = TetrisGame.PIECES[TetrisGame.kindIndex(g.kind)][g.rot];
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.5f);
+            p.setColor(0xFF64748b);
+            p.setPathEffect(new DashPathEffect(new float[]{6f, 4f}, 0f));
+            for (int[] cell : cells) {
+                int gx = g.x + cell[0];
+                int yy = gy + cell[1];
+                if (0 <= yy && yy < Layout.ROWS) {
+                    canvas.drawRect(Layout.PAD + gx * Layout.CELL + 2, Layout.PAD + yy * Layout.CELL + 2, Layout.PAD + gx * Layout.CELL + Layout.CELL - 2, Layout.PAD + yy * Layout.CELL + Layout.CELL - 2, p);
+                }
+            }
+            p.setPathEffect(null);
+
+            // 当前方块
+            for (int[] cell : cells) {
+                int px = g.x + cell[0];
+                int py = g.y + cell[1];
+                if (0 <= py && py < Layout.ROWS) {
+                    block(canvas, p, Layout.PAD + px * Layout.CELL, Layout.PAD + py * Layout.CELL, TetrisGame.COLORS[TetrisGame.kindIndex(g.kind)], Layout.CELL);
+                }
+            }
+        }
+
+        // 消行闪烁
+        for (int r : v.flashRows) {
+            if (0 <= r && r < Layout.ROWS) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(Color.WHITE);
+                p.setAlpha(140);
+                canvas.drawRect(Layout.PAD + 1, Layout.PAD + r * Layout.CELL + 1, Layout.PAD + Layout.BOARD_W - 1, Layout.PAD + (r + 1) * Layout.CELL - 1, p);
+                p.setAlpha(255);
+            }
+        }
+
+        // 右上信息面板
+        drawPanel(canvas, p, v);
+
+        // 底部卡片
+        drawFooter(canvas, p, v);
+
+
+【第 31 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        // 覆盖层（确认框 / 暂停面板 / 顶部提示）
+        OverlayRenderer.drawOverlays(canvas, p, v);
+    }
+
+    private static void setText(Paint p, float size, int color, boolean bold, boolean mono, Paint.Align align) {
+        p.setAntiAlias(true);
+        p.setTypeface(Typeface.create(mono ? "monospace" : "sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        p.setTextSize(size);
+        p.setColor(color);
+        p.setTextAlign(align);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private static float topBaseline(Paint p, float topY) {
+        return topY - p.getFontMetrics().top;
+    }
+
+    private static float centerBaseline(Paint p, float cy) {
+        return cy - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+    }
+
+    private static void block(Canvas c, Paint p, float x0, float y0, int color, float size) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(color);
+        c.drawRect(x0 + 1, y0 + 1, x0 + size - 1, y0 + size - 1, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.BG);
+        c.drawRect(x0 + 1, y0 + 1, x0 + size - 1, y0 + size - 1, p);
+        float light = Math.max(2f, size * 0.2f);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x55FFFFFF);
+        c.drawRect(x0 + 3, y0 + 3, x0 + size - 3, y0 + 3 + light, p);
+    }
+
+    private static void pieceBox(Canvas c, Paint p, float x, float y, float w, float h, char kind, float cell, String placeholder) {
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.BOX_BG);
+        c.drawRect(x, y, x + w, y + h, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.BORDER);
+        c.drawRect(x, y, x + w, y + h, p);
+        if (kind == 0 || kind == '_') {
+            if (placeholder != null && !placeholder.isEmpty()) {
+                setText(p, 10.5f, 0xFF475569, false, false, Paint.Align.CENTER);
+                c.drawText(placeholder, x + w / 2, centerBaseline(p, y + h / 2), p);
+            }
+            return;
+        }
+
+【第 32 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        int[][] cells = TetrisGame.PIECES[TetrisGame.kindIndex(kind)][0];
+        int minC = Integer.MAX_VALUE, maxC = Integer.MIN_VALUE, minR = Integer.MAX_VALUE, maxR = Integer.MIN_VALUE;
+        for (int[] cc : cells) {
+            minC = Math.min(minC, cc[0]);
+            maxC = Math.max(maxC, cc[0]);
+            minR = Math.min(minR, cc[1]);
+            maxR = Math.max(maxR, cc[1]);
+        }
+        float bw = (maxC - minC + 1) * cell;
+        float bh = (maxR - minR + 1) * cell;
+        float ox = x + (w - bw) / 2f - minC * cell;
+        float oy = y + (h - bh) / 2f - minR * cell;
+        for (int[] c0 : cells) {
+            block(c, p, ox + c0[0] * cell, oy + c0[1] * cell, TetrisGame.COLORS[TetrisGame.kindIndex(kind)], cell);
+        }
+    }
+
+    private static void drawPanel(Canvas canvas, Paint p, GameView v) {
+        TetrisGame g = v.game;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.PANEL_BG);
+        canvas.drawRect(Layout.PANEL_X, Layout.PAD, Layout.PANEL_X + Layout.PANEL_W, Layout.PAD + Layout.BOARD_H, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(Layout.PANEL_X, Layout.PAD, Layout.PANEL_X + Layout.PANEL_W, Layout.PAD + Layout.BOARD_H, p);
+
+        float lx = Layout.PANEL_X + 14f;
+        float rx = Layout.PANEL_X + Layout.PANEL_W - 14f;
+        float cx = Layout.PANEL_X + Layout.PANEL_W / 2f;
+
+        setText(p, 24f, Layout.TEXT, true, false, Paint.Align.LEFT);
+        canvas.drawText("方块消消乐", lx, topBaseline(p, 36f), p);
+
+        setText(p, 12f, Layout.ACCENT, false, false, Paint.Align.LEFT);
+        canvas.drawText("安卓版 · 离线运行", lx, topBaseline(p, 74f), p);
+
+        setText(p, 21f, Layout.SUB, true, false, Paint.Align.LEFT);
+        canvas.drawText("得分", lx, topBaseline(p, 120f), p);
+        setText(p, 27f, Layout.TEXT, true, true, Paint.Align.RIGHT);
+        canvas.drawText(String.valueOf(g.score), rx, topBaseline(p, 116f), p);
+
+        setText(p, 15f, Layout.MUTED, true, false, Paint.Align.LEFT);
+        canvas.drawText("最高", lx, topBaseline(p, 162f), p);
+        setText(p, 17f, Layout.SUB, true, true, Paint.Align.RIGHT);
+        canvas.drawText(String.valueOf(Math.max(v.highScore, g.score)), rx, topBaseline(p, 162f), p);
+
+        if (v.highScore > 0 && v.highAt != null && !v.highAt.isEmpty()) {
+            setText(p, 10.5f, Layout.DIM, false, true, Paint.Align.RIGHT);
+            canvas.drawText(v.highAt, rx, topBaseline(p, 186f), p);
+
+【第 33 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        }
+
+        setText(p, 10.5f, Layout.MUTED, false, false, Paint.Align.LEFT);
+        canvas.drawText("消行 / 等级 / 连击", lx, topBaseline(p, 216f), p);
+
+        String comboText = g.combo > 0 ? "x" + (g.combo + 1) : "-";
+        setText(p, 14f, Layout.TEXT, true, true, Paint.Align.LEFT);
+        canvas.drawText(g.lines + "  Lv." + g.level + "  连击 " + comboText, lx, topBaseline(p, 234f), p);
+
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.GRID);
+        canvas.drawLine(lx, 272f, rx, 272f, p);
+
+        setText(p, 10.5f, Layout.MUTED, false, false, Paint.Align.CENTER);
+        canvas.drawText("暂存", cx, centerBaseline(p, 290f), p);
+        pieceBox(canvas, p, Layout.PANEL_X + 40f, 310f, 108f, 68f, g.holdKind, 16f, "空");
+
+        setText(p, 10.5f, Layout.MUTED, false, false, Paint.Align.CENTER);
+        canvas.drawText("下一个", cx, centerBaseline(p, 402f), p);
+        for (int i = 0; i < 3; i++) {
+            char k = (g.nextQueue != null && i < g.nextQueue.length) ? g.nextQueue[i] : 0;
+            if (k == '_') k = 0;
+            pieceBox(canvas, p, Layout.PANEL_X + 40f, 422f + i * 80f, 108f, 68f, k, 16f, "");
+        }
+    }
+
+    private static void drawFooter(Canvas canvas, Paint p, GameView v) {
+        TetrisGame g = v.game;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.PANEL_BG);
+        canvas.drawRect(Layout.FOOTER_X, Layout.FOOTER_Y, Layout.FOOTER_X + Layout.FOOTER_W, Layout.FOOTER_Y + Layout.FOOTER_H, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(Layout.FOOTER_X, Layout.FOOTER_Y, Layout.FOOTER_X + Layout.FOOTER_W, Layout.FOOTER_Y + Layout.FOOTER_H, p);
+
+        for (int i = 0; i < 10; i++) {
+            float[] r = Layout.BUTTONS[i];
+            RectF rf = new RectF(r[0], r[1], r[2], r[3]);
+            boolean active = false;
+            int fill = Layout.BUTTON_BG;
+            int stroke = Layout.BORDER;
+            int textColor = Layout.TEXT;
+            if (i == Layout.BTN_AUTO && v.autoPlay) {
+                active = true;
+                fill = 0xFF14532d;
+                stroke = Layout.GREEN;
+                textColor = 0xFFbbf7d0;
+            } else if (i == Layout.BTN_PAUSE && v.paused) {
+
+【第 34 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+                active = true;
+                fill = 0xFF0c4a6e;
+                stroke = Layout.ACCENT;
+                textColor = Layout.TEXT;
+            } else if (i == Layout.BTN_MUTE && v.sound.isMuted()) {
+                active = true;
+                fill = 0xFF7c2d12;
+                stroke = 0xFFfb923c;
+                textColor = 0xFFfed7aa;
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(fill);
+            canvas.drawRoundRect(rf, 10f, 10f, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(active ? 2f : 1f);
+            p.setColor(stroke);
+            canvas.drawRoundRect(rf, 10f, 10f, p);
+
+            String label = Layout.BUTTON_LABELS[i];
+            if (i == Layout.BTN_PAUSE) {
+                label = v.paused ? "继续" : "暂停";
+            } else if (i == Layout.BTN_MUTE) {
+                label = v.sound.isMuted() ? "已静音" : "静音";
+            }
+            float textSize = 17f;
+            if (i == Layout.BTN_LEFT || i == Layout.BTN_RIGHT) {
+                textSize = 24f;
+            } else if (i >= Layout.BTN_PAUSE) {
+                textSize = 12f;
+            }
+            setText(p, textSize, textColor, true, false, Paint.Align.CENTER);
+            canvas.drawText(label, (r[0] + r[2]) / 2f, centerBaseline(p, (r[1] + r[3]) / 2f), p);
+        }
+
+        // 中间竖分隔线
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1f);
+        p.setColor(Layout.GRID);
+        canvas.drawLine(336f, 728f, 336f, 992f, p);
+
+        // 左下：手势提示
+        setText(p, 10.5f, Layout.MUTED, false, false, Paint.Align.LEFT);
+        canvas.drawText("棋盘手势：左右滑移动 · 点按旋转", 28f, topBaseline(p, 938f), p);
+        canvas.drawText("下滑硬降 · 长按暂存", 28f, topBaseline(p, 956f), p);
+        setText(p, 10.5f, Layout.DIM, false, false, Paint.Align.LEFT);
+        canvas.drawText("返回键：退出确认", 28f, topBaseline(p, 978f), p);
+
+        // 右下：游戏点评 / 本局数据 / 模式 / 声音
+        OverlayRenderer.drawFooterRight(canvas, p, v);
+    }
+
+【第 35 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+}
+// ==================== SoundFx.java ====================
+package com.pookywu.tetris;
+
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+
+import java.util.HashMap;
+import java.util.Map;
+
+public final class SoundFx {
+    private static final int RATE = 22050;
+    private static final int FADE = Math.max(1, RATE * 6 / 1000);
+    private static final int GAP = RATE * 8 / 1000;
+
+    private final Map<String, short[]> samples = new HashMap<>();
+    private final Handler handler;
+    private final HandlerThread thread;
+    private volatile boolean muted = false;
+    private volatile boolean released = false;
+
+    public SoundFx() {
+        synth();
+        thread = new HandlerThread("tetris-sfx");
+        thread.start();
+        handler = new Handler(thread.getLooper());
+    }
+
+    public boolean isMuted() {
+        return muted;
+    }
+
+    public void setMuted(boolean muted) {
+        this.muted = muted;
+    }
+
+    public boolean toggleMute() {
+        muted = !muted;
+        return muted;
+    }
+
+    public void play(String name) {
+        if (muted || released || name == null) return;
+        final short[] data = samples.get(name);
+        if (data == null) return;
+        handler.post(new Runnable() {
+
+【第 36 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            @Override
+            public void run() {
+                if (released || muted) return;
+                try {
+                    final AudioTrack track = new AudioTrack.Builder()
+                            .setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_GAME)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build())
+                            .setAudioFormat(new AudioFormat.Builder()
+                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(RATE)
+                                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                    .build())
+                            .setBufferSizeInBytes(data.length * 2)
+                            .setTransferMode(AudioTrack.MODE_STATIC)
+                            .build();
+                    track.write(data, 0, data.length);
+                    track.setVolume(1.0f);
+                    track.play();
+                    handler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            try {
+                                track.stop();
+                            } catch (Throwable ignored) {
+                                // Ignore
+                            }
+                            track.release();
+                        }
+                    }, (data.length * 1000L / RATE) + 60);
+                } catch (Throwable ignored) {
+                    // Ignore
+                }
+            }
+        });
+    }
+
+    public void release() {
+        released = true;
+        handler.removeCallbacksAndMessages(null);
+        thread.quitSafely();
+        samples.clear();
+    }
+
+    private void synth() {
+        samples.put("move", synthSegment(320, 22, 10));
+        samples.put("rotate", synthSegment(500, 28, 12));
+        samples.put("hold", synthSegment(420, 40, 14));
+        samples.put("lock", synthSegment(180, 45, 16));
+
+【第 37 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        samples.put("drop", synthSegment(140, 60, 20));
+        samples.put("clear", concat(
+                synthSegment(523, 55, 18),
+                synthSegment(659, 55, 18),
+                synthSegment(784, 70, 20)
+        ));
+        samples.put("tetris", concat(
+                synthSegment(523, 50, 18),
+                synthSegment(659, 50, 18),
+                synthSegment(784, 50, 18),
+                synthSegment(1047, 90, 22)
+        ));
+        samples.put("comment", synthSegment(880, 35, 12));
+        samples.put("over", concat(
+                synthSegment(392, 90, 18),
+                synthSegment(311, 90, 18),
+                synthSegment(262, 110, 18),
+                synthSegment(196, 160, 20)
+        ));
+    }
+
+    private short[] synthSegment(int freq, int ms, int volPct) {
+        int n = RATE * ms / 1000;
+        short[] data = new short[n + GAP];
+        for (int i = 0; i < n; i++) {
+            double env = Math.min(1.0, Math.min(i / (double) FADE, (n - 1 - i) / (double) FADE));
+            short v = (short) (32767 * (volPct / 100.0) * env * Math.sin(2 * Math.PI * freq * i / RATE));
+            data[i] = v;
+        }
+        return data;
+    }
+
+    private short[] concat(short[]... arrays) {
+        int totalLength = 0;
+        for (short[] array : arrays) {
+            totalLength += array.length;
+        }
+        short[] result = new short[totalLength];
+        int offset = 0;
+        for (short[] array : arrays) {
+            System.arraycopy(array, 0, result, offset, array.length);
+            offset += array.length;
+        }
+        return result;
+    }
+}
+// ==================== StartRenderer.java ====================
+package com.pookywu.tetris;
+
+import android.graphics.Canvas;
+
+【第 38 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+import android.graphics.Paint;
+import android.graphics.Typeface;
+
+/** 启动页渲染：装饰方块、标题、最高分、开始游戏 / 退出游戏 两个按钮。 */
+public final class StartRenderer {
+    private StartRenderer() {}
+
+    public static void draw(Canvas canvas, GameView v) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        // 1) 顶部装饰：一排 7 个彩色方块
+        float x0 = 288f - (7 * 34f + 6 * 6f) / 2f;
+        for (int i = 0; i < 7; i++) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(TetrisGame.COLORS[i]);
+            canvas.drawRect(x0 + i * 40f, 170f, x0 + i * 40f + 34f, 170f + 34f, p);
+            p.setColor(0x55FFFFFF);
+            canvas.drawRect(x0 + i * 40f + 3f, 170f + 3f, x0 + i * 40f + 31f, 170f + 9f, p);
+        }
+
+        // 2) 大标题「方块消消乐」
+        p.setTextSize(56f);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        p.setColor(Layout.TEXT);
+        p.setTextAlign(Paint.Align.CENTER);
+        float baseline = 336f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("方块消消乐", 288f, baseline, p);
+
+        // 3) 副标题「安卓版 · 离线运行」
+        p.setTextSize(14f);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        p.setColor(Layout.ACCENT);
+        baseline = 402f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("安卓版 · 离线运行", 288f, baseline, p);
+
+        // 4) 最高分（仅显示分数，不显示取得时间）
+        if (v.highScore > 0) {
+            p.setTextSize(18f);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            p.setColor(Layout.SUB);
+            baseline = 456f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+            canvas.drawText("最高分 " + v.highScore, 288f, baseline, p);
+        } else {
+            p.setTextSize(13f);
+            p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            p.setColor(Layout.MUTED);
+            baseline = 460f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+            canvas.drawText("还没有最高分，来创造第一条纪录吧", 288f, baseline, p);
+        }
+
+
+【第 39 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        // 5) 「开始游戏」主按钮
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.ACCENT);
+        canvas.drawRect(Layout.START_BTN[0], Layout.START_BTN[1], Layout.START_BTN[2], Layout.START_BTN[3], p);
+        p.setColor(Layout.BG);
+        p.setTextSize(24f);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        baseline = 604f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("开始游戏", 288f, baseline, p);
+
+        // 6) 「退出游戏」次按钮
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.BUTTON_BG);
+        canvas.drawRect(Layout.QUIT_BTN[0], Layout.QUIT_BTN[1], Layout.QUIT_BTN[2], Layout.QUIT_BTN[3], p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f);
+        p.setColor(Layout.BORDER);
+        canvas.drawRect(Layout.QUIT_BTN[0], Layout.QUIT_BTN[1], Layout.QUIT_BTN[2], Layout.QUIT_BTN[3], p);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(Layout.TEXT);
+        p.setTextSize(24f);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        baseline = 720f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("退出游戏", 288f, baseline, p);
+
+        // 7) 手势与按钮说明
+        p.setColor(Layout.MUTED);
+        p.setTextSize(12f);
+        p.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        baseline = 860f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("手势：左右滑移动 · 点按旋转 · 下滑硬降 · 长按暂存", 288f, baseline, p);
+        p.setColor(Layout.DIM);
+        p.setTextSize(11f);
+        baseline = 886f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("底部按钮：移动 / 旋转 / 暂存 / 硬降 / 自动 / 暂停 / 静音 / 重开 / 清最高", 288f, baseline, p);
+
+        // 8) 页脚版本
+        p.setColor(Layout.DIM);
+        p.setTextSize(10f);
+        p.setTypeface(Typeface.create("monospace", Typeface.NORMAL));
+        baseline = 968f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
+        canvas.drawText("v" + GameView.VERSION + " · 离线运行", 288f, baseline, p);
+    }
+}
+// ==================== TetrisGame.java ====================
+package com.pookywu.tetris;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+
+【第 40 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Random;
+
+public class TetrisGame {
+    public static final int COLS = 10, ROWS = 20, LOCK_DELAY_MS = 450, MAX_LOCK_RESETS = 8, NEXT_QUEUE_SIZE = 3;
+    public static final String KINDS = "IOTSZJL";
+    public static final int[][][][] PIECES = {
+        { // I
+            {{0, 1}, {1, 1}, {2, 1}, {3, 1}},
+            {{2, 0}, {2, 1}, {2, 2}, {2, 3}}
+        },
+        { // O
+            {{0, 0}, {1, 0}, {0, 1}, {1, 1}}
+        },
+        { // T
+            {{1, 0}, {0, 1}, {1, 1}, {2, 1}},
+            {{1, 0}, {1, 1}, {2, 1}, {1, 2}},
+            {{0, 1}, {1, 1}, {2, 1}, {1, 2}},
+            {{1, 0}, {0, 1}, {1, 1}, {1, 2}}
+        },
+        { // S
+            {{1, 0}, {2, 0}, {0, 1}, {1, 1}},
+            {{1, 0}, {1, 1}, {2, 1}, {2, 2}}
+        },
+        { // Z
+            {{0, 0}, {1, 0}, {1, 1}, {2, 1}},
+            {{2, 0}, {1, 1}, {2, 1}, {1, 2}}
+        },
+        { // J
+            {{0, 0}, {0, 1}, {1, 1}, {2, 1}},
+            {{1, 0}, {2, 0}, {1, 1}, {1, 2}},
+            {{0, 1}, {1, 1}, {2, 1}, {2, 2}},
+            {{1, 0}, {1, 1}, {0, 2}, {1, 2}}
+        },
+        { // L
+            {{2, 0}, {0, 1}, {1, 1}, {2, 1}},
+            {{1, 0}, {1, 1}, {1, 2}, {2, 2}},
+            {{0, 1}, {1, 1}, {2, 1}, {0, 2}},
+            {{0, 0}, {1, 0}, {1, 1}, {1, 2}}
+        }
+    };
+    public static final int[] COLORS = {
+        0xFF22d3ee, 0xFFfacc15, 0xFFc084fc, 0xFF4ade80, 0xFFf87171, 0xFF60a5fa, 0xFFfb923c
+    };
+    public static final int[][] KICKS = {
+        {0, 0}, {-1, 0}, {1, 0}, {-2, 0}, {2, 0}, {0, -1}, {-1, -1}, {1, -1}
+    };
+
+    public char[][] board;
+
+【第 41 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    public int score, lines, level, combo;
+    public boolean gameOver;
+    public int pieceCount;
+    public char holdKind;
+    public boolean holdUsed;
+    public int[] lastClearedRows;
+    public char lastDropKind;
+    public int lastDropRot, lastDropX, lastDropStartY, lastDropDist;
+    public char[] nextQueue;
+    public char kind;
+    public int rot, x, y;
+
+    private Random random;
+    private List<Character> bag;
+
+    public TetrisGame() {
+        this(System.currentTimeMillis());
+    }
+
+    public TetrisGame(long seed) {
+        setSeed(seed);
+        reset();
+    }
+
+    public void setSeed(long seed) {
+        random = new Random(seed);
+    }
+
+    public void reset() {
+        board = new char[ROWS][COLS];
+        for (char[] row : board) {
+            Arrays.fill(row, ' ');
+        }
+        bag = new LinkedList<>();
+        score = 0;
+        lines = 0;
+        level = 1;
+        combo = -1;
+        gameOver = false;
+        pieceCount = 0;
+        holdKind = 0;
+        holdUsed = false;
+        lastClearedRows = new int[0];
+        lastDropKind = 0;
+        lastDropRot = lastDropX = lastDropStartY = lastDropDist = 0;
+        nextQueue = new char[NEXT_QUEUE_SIZE];
+        for (int i = 0; i < NEXT_QUEUE_SIZE; i++) {
+            nextQueue[i] = _draw();
+        }
+        spawn();
+
+【第 42 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+    }
+
+    public static int kindIndex(char kind) {
+        return KINDS.indexOf(kind);
+    }
+
+    private char _draw() {
+        if (bag.isEmpty()) {
+            for (int i = 0; i < KINDS.length(); i++) {
+                bag.add(KINDS.charAt(i));
+            }
+            Collections.shuffle(bag, random);
+        }
+        return bag.remove(bag.size() - 1);
+    }
+
+    public char popNext() {
+        char next = nextQueue[0];
+        System.arraycopy(nextQueue, 1, nextQueue, 0, NEXT_QUEUE_SIZE - 1);
+        nextQueue[NEXT_QUEUE_SIZE - 1] = _draw();
+        return next;
+    }
+
+    public void spawn() {
+        holdUsed = false;
+        placeNew(popNext());
+    }
+
+    public void placeNew(char k) {
+        kind = k;
+        rot = 0;
+        x = COLS / 2 - 2;
+        y = 0;
+        pieceCount++;
+        if (collides(_cells(), x, y)) {
+            gameOver = true;
+        }
+    }
+
+    private int[][] _cells() {
+        return _cells(kind, rot);
+    }
+
+    private int[][] _cells(char k, int r) {
+        return PIECES[kindIndex(k)][r];
+    }
+
+    public boolean collides(int[][] cells, int ox, int oy) {
+        for (int[] cell : cells) {
+            int nx = cell[0] + ox;
+
+【第 43 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+            int ny = cell[1] + oy;
+            if (nx < 0 || nx >= COLS || ny >= ROWS) {
+                return true;
+            }
+            if (ny >= 0 && board[ny][nx] != ' ') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public boolean move(int dx) {
+        if (gameOver) {
+            return false;
+        }
+        return _tryMove(dx, 0);
+    }
+
+    public boolean rotate(int direction) {
+        if (gameOver) {
+            return false;
+        }
+        int len = PIECES[kindIndex(kind)].length;
+        int newRot = (rot + direction + len) % len;
+        for (int[] kick : KICKS) {
+            if (!_fits(kick[0], kick[1], newRot)) {
+                continue;
+            }
+            rot = newRot;
+            x += kick[0];
+            y += kick[1];
+            return true;
+        }
+        return false;
+    }
+
+    public boolean fall() {
+        if (gameOver) {
+            return false;
+        }
+        return _tryMove(0, 1);
+    }
+
+    private boolean _fits(int dx, int dy, int newRot) {
+        return !collides(_cells(kind, newRot), x + dx, y + dy);
+    }
+
+    private boolean _tryMove(int dx, int dy) {
+        return _tryMove(dx, dy, rot);
+    }
+
+【第 44 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+
+    private boolean _tryMove(int dx, int dy, int newRot) {
+        if (!_fits(dx, dy, newRot)) {
+            return false;
+        }
+        x += dx;
+        y += dy;
+        return true;
+    }
+
+    public boolean isResting() {
+        return !gameOver && collides(_cells(), x, y + 1);
+    }
+
+    public boolean softDrop() {
+        if (!gameOver && _tryMove(0, 1)) {
+            score += 1;
+            return true;
+        }
+        return false;
+    }
+
+    public boolean hold() {
+        if (gameOver || holdUsed) {
+            return false;
+        }
+        char current = kind;
+        if (holdKind == 0) {
+            holdKind = current;
+            placeNew(popNext());
+        } else {
+            char h = holdKind;
+            placeNew(h);
+            holdKind = current;
+        }
+        holdUsed = true;
+        return true;
+    }
+
+    private int _clearLines() {
+        List<Integer> fullRows = new ArrayList<>();
+        for (int r = 0; r < ROWS; r++) {
+            boolean full = true;
+            for (int c = 0; c < COLS; c++) {
+                if (board[r][c] == ' ') {
+                    full = false;
+                    break;
+                }
+            }
+            if (full) {
+
+【第 45 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+                fullRows.add(r);
+            }
+        }
+        int n = fullRows.size();
+        lastClearedRows = new int[n];
+        for (int i = 0; i < n; i++) {
+            lastClearedRows[i] = fullRows.get(i);
+        }
+        for (int r : fullRows) {
+            // 搬移行引用后必须给顶部换一个新数组，避免多行共享同一数组导致写入串行
+            System.arraycopy(board, 0, board, 1, r);
+            board[0] = new char[COLS];
+            Arrays.fill(board[0], ' ');
+        }
+        if (n > 0) {
+            int base = n == 1 ? 10 : n == 2 ? 30 : n == 3 ? 50 : 80 + (n - 4) * 40;
+            combo++;
+            int comboBonus = combo > 0 ? 5 * combo * level : 0;
+            score += base * level + comboBonus;
+            lines += n;
+            level = lines / 10 + 1;
+        } else {
+            combo = -1;
+        }
+        return n;
+    }
+
+    public int lock() {
+        int[][] cells = _cells();
+        for (int[] cell : cells) {
+            int nx = cell[0] + x;
+            int ny = cell[1] + y;
+            if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS) {
+                board[ny][nx] = kind;
+            }
+        }
+        int cleared = _clearLines();
+        spawn();
+        return cleared;
+    }
+
+    public int[] hardDrop() {
+        if (gameOver) {
+            return new int[]{0, 0};
+        }
+        int startY = y;
+        int dist = 0;
+        while (_fits(0, 1, rot)) {
+            y++;
+            dist++;
+
+【第 46 / 46 页】 软件名称：方块消消乐  版本：V1.2.0
+        }
+        score += dist * 2 / 10;
+        lastDropKind = kind;
+        lastDropRot = rot;
+        lastDropX = x;
+        lastDropStartY = startY;
+        lastDropDist = dist;
+        int cleared = lock();
+        return new int[]{dist, cleared};
+    }
+
+    public int ghostY() {
+        // 注意：不能用 _fits（它判断的是字段 this.y），这里必须用局部落点 gy 逐格下落
+        int gy = y;
+        int[][] cells = _cells(kind, rot);
+        while (!collides(cells, x, gy + 1)) {
+            gy++;
+        }
+        return gy;
+    }
+
+    public int[][] currentCells() {
+        int[][] cells = _cells();
+        int[][] result = new int[cells.length][2];
+        for (int i = 0; i < cells.length; i++) {
+            result[i][0] = cells[i][0] + x;
+            result[i][1] = cells[i][1] + y;
+        }
+        return result;
+    }
+
+    public int[][] currentCellsFor(int r) {
+        int[][] cells = _cells(kind, r);
+        int[][] result = new int[cells.length][2];
+        for (int i = 0; i < cells.length; i++) {
+            result[i][0] = cells[i][0] + x;
+            result[i][1] = cells[i][1] + y;
+        }
+        return result;
+    }
+
+    public int[][] cellsFor(int r) {
+        return PIECES[kindIndex(kind)][r];
+    }
+}
+

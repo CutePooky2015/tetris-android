@@ -1,19 +1,22 @@
-# 俄罗斯方块 · 安卓版
+# 方块消消乐 · 安卓版
 
 把 Windows 上的「俄罗斯方块 · Python 版」完整移植到安卓手机：原生 Android Java + 自绘 `View`，**零第三方依赖、免 Gradle、全程离线**。自动演示继续使用 **El-Tetris 六特征位棋盘策略**，中文点评由内置文案池生成，不联网、不调用任何模型或第三方库。
+
+> 应用市场上架名称：**方块消消乐**（包名 `com.pookywu.tetris`）。
 
 主要 Java 源码由本机 LM Studio 上的本地模型 `qwen2.5-coder-14b` 生成，再经人工审查、修补、编译与测试。
 
 ## 安装包
 
-- 可直接安装的签名 APK：`dist/Tetris-Android-v1.1.2.apk`（约 48 KB）
-- 包名 `com.pookywu.tetris`，应用名「俄罗斯方块」，版本 1.1.2，minSdk 24（Android 7.0+），targetSdk 34
-- 1.1.1 调整：启动页「退出游戏」按钮与「开始游戏」统一为 320×88 同尺寸、同字号（配色保持不变）
+- 可直接安装的签名 APK：`dist/Tetris-Android-v1.2.0.apk`（约 45 KB，**正式发布签名**）
+- 包名 `com.pookywu.tetris`，应用名「方块消消乐」，版本 1.2.0（versionCode 6），minSdk 24（Android 7.0+），targetSdk 34
+- 1.2.0 变更：应用更名为「方块消消乐」（桌面名、启动页大标题、面板标题、退出确认文案同步）；构建脚本支持正式发布签名；版本号改由 `build.ps1` 参数经 aapt2 注入（`AndroidManifest.xml` 不再写死）；新增应用市场素材 `store/`、隐私政策 `docs/privacy-policy.md`、软著申请材料 `docs/copyright/`
 - 1.1.2 调整：启动页最高分只显示分数，不再显示取得时间（游戏内面板仍显示取得时间）
+- 1.1.1 调整：启动页「退出游戏」按钮与「开始游戏」统一为 320×88 同尺寸、同字号（配色保持不变）
 - 1.0.1 修复：幽灵落点 `ghostY()` 死循环导致首帧绘制卡死（真机表现为安装后打开黑屏/闪退）
 - 1.1.0 新增/修复：启动页（「开始游戏」/「退出游戏」两个按钮）；手机手势失效修复——手势不再限定棋盘区域，除底部按钮与确认框外整屏（棋盘、右侧面板、空白区）都可点按旋转、左右滑移动、下滑硬降、长按暂存，且不再依赖单指 pointerId；自动演示中手动操作会自动接管为手动，重开也会退出自动演示
 - 仅申请 `VIBRATE`（震动）权限；不申请网络权限
-- 使用工程内调试签名 `keystore/debug.keystore`（口令 `android`）；如需上架应用商店请替换为正式签名
+- 签名说明：1.2.0 起使用正式发布签名（证书 `CN=FangKuaiXiaoXiaoLe, OU=Indie, O=PookyWu, C=CN`，SHA-256 `6dfcfcfcc2d6ab309e57dd27727a01a0492762665bb182bc8103bb47996630be`）；对应的 `keystore/release.keystore` 与口令文件已加入 `.gitignore` 不入库，请自行备份。1.1.2 及更早的 APK 是调试签名（`keystore/debug.keystore`，口令 `android`），与发布签名不同，**不能互相覆盖安装**（装过旧版的设备需先卸载再装 1.2.0）
 
 安装：把 APK 传到手机，允许「安装未知来源应用」后点击安装即可。
 
@@ -52,19 +55,28 @@
 - **震动反馈**：移动/旋转/暂存/硬降/消行/四连消/终局均有不同时长震动
 - **底部卡片布局**：左侧为触控按钮区 + 手势提示，右侧从上到下为「游戏点评（最近 3 条）」「本局数据」「模式」「声音」
 
-右上信息面板与 Python 版一致：标题「俄罗斯方块」+ 副标题「安卓版 · 离线运行」、得分、最高分与取得时间、消行/等级/连击、暂存框、3 个预览框。
+右上信息面板与 Python 版一致：标题「方块消消乐」+ 副标题「安卓版 · 离线运行」、得分、最高分与取得时间、消行/等级/连击、暂存框、3 个预览框。
 
 ## 工程结构
 
 ```
 tetris-android/
-├── AndroidManifest.xml                 竖屏 Activity、VIBRATE 权限、minSdk 24 / targetSdk 34
-├── build.ps1                           免 Gradle 构建脚本（测试→aapt2→javac→d8→打包→zipalign→签名）
+├── AndroidManifest.xml                 竖屏 Activity、VIBRATE 权限、minSdk 24 / targetSdk 34（版本号由构建参数注入）
+├── build.ps1                           免 Gradle 构建脚本（测试→aapt2→javac→d8→打包→zipalign→签名，支持发布签名）
 ├── README.md
 ├── dist/
-│   └── Tetris-Android-v1.1.2.apk       已签名可安装 APK
+│   ├── Tetris-Android-v1.2.0.apk       最新正式发布签名 APK
+│   └── Tetris-Android-v1.1.2.apk       旧版（调试签名）
 ├── keystore/
-│   └── debug.keystore                  调试签名（storepass/keypass: android，alias: androiddebugkey）
+│   ├── debug.keystore                  调试签名（storepass/keypass: android，alias: androiddebugkey）
+│   └── release.keystore                （本地、已 gitignore）正式发布签名，请自行备份
+├── docs/
+│   ├── privacy-policy.md               隐私政策（不收集任何信息、不联网）
+│   └── copyright/                      软著申请材料（说明书草稿、源码样本、办理说明）
+├── store/
+│   ├── icon-512.png                    应用市场 512×512 图标
+│   ├── screenshots/                    应用市场截图（1080×2340，6 张）
+│   └── README.md                       上架素材与商店资料清单
 ├── res/
 │   ├── values/                         strings.xml / colors.xml / styles.xml
 │   └── mipmap-*/ic_launcher.png        48/72/96/144/192 五档启动图标
@@ -83,7 +95,8 @@ tetris-android/
 ├── tests/com/pookywu/tetris/
 │   └── LogicTest.java                  纯 JVM 单元测试（18 项）
 └── tools/
-    └── make_icon.py                    用 Python 标准库生成启动图标 PNG
+    ├── make_icon.py                    生成 mipmap 图标 + 512×512 商店图标（仅用 Python 标准库）
+    └── make_copyright_sample.py        生成软著源码样本（前 30 页 + 后 30 页，每页 50 行）
 ```
 
 ## 构建
@@ -106,6 +119,16 @@ tetris-android/
 .\build.ps1 -JdkHome <JDK17目录> -BuildToolsDir <build-tools\34.0.0目录> -AndroidJar <platforms\android-34\android.jar>
 .\build.ps1 -SkipTests        # 跳过 JVM 单元测试
 ```
+
+发布签名构建（应用商店上架用的包必须用正式 keystore）：
+
+```powershell
+.\build.ps1 -KeystorePath keystore\release.keystore -KeyAlias <别名> -StorePass <storePass>
+# 同时指定版本号（默认 1.2.0 / 6）
+.\build.ps1 -VersionName 1.3.0 -VersionCode 7 -KeystorePath keystore\release.keystore -KeyAlias <别名> -StorePass <storePass>
+```
+
+也可用环境变量 `RELEASE_KEYSTORE`、`RELEASE_KEY_ALIAS`、`RELEASE_STORE_PASS`、`RELEASE_KEY_PASS`；`-KeyPass` 不传时默认与 `-StorePass` 相同（PKCS12 keystore）。不传 `-KeystorePath` 时使用调试签名，构建日志会明确提示 `signing with DEBUG keystore (local testing only, NOT for app stores)`。发新版时请同步修改 `GameView.VERSION`（启动页底部与页脚显示的版本号）。
 
 脚本步骤：
 
@@ -131,11 +154,29 @@ tetris-android/
 - **UI 层桌面冒烟**（用最小 android 桩在 JVM 上跑 `MainActivity → onCreate → 首帧 onDraw → onResume` 及交互）：1.1.0 覆盖启动页文案与无重力、启动页点空白无效、点「开始游戏」进入游戏、重力、暂停/继续、重开、移动/旋转/暂存/硬降按钮、点按/滑动/下滑/长按手势（含面板区与自动接管）、自动演示 400 步、静音、清最高确认、返回键退出确认、结束画面、生命周期、启动页「退出游戏」与返回键直接退出，全部通过。
 - **与 Python 版交叉核对**：两张固定棋盘 × 7 种方块 × 全部合法落点的 ElTetris 评分与 Python 参考实现逐项一致（误差 < 1e-6）；用 Java 侧实际出块序列回放 Python 版，逐块决策与棋盘完全一致。
 - **自动演示强度**：6 个随机种子各模拟 200 块，全部存活，得分 4291 到 5162、消行 73 到 77，与 Python 版处于同一水平。
-- **APK 校验**：`apksigner verify` 通过（v1/v2 签名），`zipalign -c 4` 通过，`aapt2 dump badging` 显示包名、版本、应用名「俄罗斯方块」、launchable-activity 与竖屏特性正确。
+- **APK 校验（1.2.0）**：`apksigner verify --print-certs` 通过，签名证书 `CN=FangKuaiXiaoXiaoLe, OU=Indie, O=PookyWu, C=CN`（SHA-256 `6dfcfcfcc2d6ab309e57dd27727a01a0492762665bb182bc8103bb47996630be`）；`aapt2 dump badging` 显示 `package name='com.pookywu.tetris' versionCode='6' versionName='1.2.0'`、`application-label:'方块消消乐'`，仅申请 `VIBRATE` 权限。
+- **模拟器验证（1.2.0）**：Android 14（API 34）x86_64 模拟器无窗口模式下先卸载旧调试签名版、再安装 1.2.0 正式签名包；启动页 → 开始游戏 → 硬降 → 自动演示 → 暂停/继续 → 清最高分确认框（含取消）全部正常，无崩溃日志，并据此产出 `store/screenshots/` 6 张商店截图。
+
+## 上架应用市场准备
+
+已就绪：
+
+- 正式发布签名：`build.ps1` 支持 `-KeystorePath/-KeyAlias/-StorePass`（环境变量亦可），本仓库 1.2.0 APK 即用发布签名构建
+- 应用更名「方块消消乐」，桌面名 / 启动页大标题 / 面板标题 / 退出确认文案已同步
+- 隐私政策：[`docs/privacy-policy.md`](docs/privacy-policy.md)，在线地址 `https://cutepooky2015.github.io/tetris-android/privacy-policy.html`
+- 512×512 图标：`store/icon-512.png`；商店截图 6 张（1080×2340）：`store/screenshots/`
+- 上架资料清单与文案模板：`store/README.md`
+- 软件著作权申请材料草稿：`docs/copyright/`
+
+还需自行办理（平台侧审核材料）：
+
+1. 软件著作权登记（中国版权保护中心，自办免费，周期约 30–60 个工作日）
+2. 工信部 App 备案（个人可办，需包名、签名公钥/MD5、隐私政策链接等）
+3. 在华为、小米、OPPO、vivo、荣耀、应用宝等开放平台注册开发者账号并逐个提交审核
 
 ## 已知限制
 
 - 构建环境没有安卓模拟器或真机，界面与触控通过 JVM 单元测试 + android 最小桩上的桌面冒烟验证；真机上的字体宽度、刘海/手势导航、震动强度、音效延迟等细节可能需要按实际机型微调（1.0.1 已在真机确认底部按钮可用，1.1.0 修复了手势并新增启动页）。
 - 音效为内存合成短音，不同机型音量与延迟略有差异。
 - 自动演示与点评是纯本地算法/文案池，不依赖网络与模型；自动演示中一旦手动操作（手势或按钮）会立刻接管为手动，重开也会退出自动演示。
-- 调试签名仅适合个人安装；如需发布到应用商店，请改用正式签名并自行评估合规要求。
+- 1.1.2 及更早版本使用调试签名，仅适合个人安装；1.2.0 起已提供正式发布签名构建方式与上架准备材料，其余合规事项（软著、备案、商店审核）请按各平台当期要求自行办理。

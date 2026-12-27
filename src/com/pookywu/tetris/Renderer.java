@@ -179,7 +179,7 @@ public final class Renderer {
         float cx = Layout.PANEL_X + Layout.PANEL_W / 2f;
 
         setText(p, 24f, Layout.TEXT, true, false, Paint.Align.LEFT);
-        canvas.drawText("俄罗斯方块", lx, topBaseline(p, 36f), p);
+        canvas.drawText("方块消消乐", lx, topBaseline(p, 36f), p);
 
         setText(p, 12f, Layout.ACCENT, false, false, Paint.Align.LEFT);
         canvas.drawText("安卓版 · 离线运行", lx, topBaseline(p, 74f), p);

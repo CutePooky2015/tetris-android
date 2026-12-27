@@ -26,7 +26,7 @@ public class GameView extends View {
     private static final float SWIPE_STEP = Layout.CELL * 0.7f;
     private static final float HARD_SWIPE = Layout.CELL * 0.9f;
 
-    public static final String VERSION = "1.1.2";
+    public static final String VERSION = "1.2.0";
 
     public static final class Trail {
         public float x0, y0, x1, y1;

@@ -47,8 +47,8 @@ def write_png(path: Path, size: int, pixels: bytearray) -> None:
     path.write_bytes(png)
 
 
-def render(size: int) -> bytearray:
-    ss = 4  # 超采样抗锯齿
+def render(size: int, ss: int = 4) -> bytearray:
+    # ss 为超采样倍数（抗锯齿）
     w = size * ss
     buf = bytearray(w * w * 4)
 
@@ -125,6 +125,11 @@ def main() -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         write_png(target, size, render(size))
         print(f"{folder}/ic_launcher.png  {size}x{size}  {target.stat().st_size} bytes")
+    # 应用市场用 512x512 图标
+    store_icon = ROOT / "store" / "icon-512.png"
+    store_icon.parent.mkdir(parents=True, exist_ok=True)
+    write_png(store_icon, 512, render(512, ss=2))
+    print(f"store/icon-512.png  512x512  {store_icon.stat().st_size} bytes")
 
 
 if __name__ == "__main__":

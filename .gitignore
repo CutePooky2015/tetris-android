@@ -5,3 +5,6 @@ build/
 # Python 缓存
 __pycache__/
 *.pyc
+# 发布签名与凭据（绝不入库，自行备份）
+keystore/release.keystore
+keystore/release-*.txt

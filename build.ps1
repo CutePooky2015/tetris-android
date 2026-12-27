@@ -12,8 +12,14 @@ param(
     [string]$JdkHome = "",
     [string]$BuildToolsDir = "",
     [string]$AndroidJar = "",
-    [string]$VersionName = "1.1.2",
-    [int]$VersionCode = 5,
+    [string]$VersionName = "1.2.0",
+    [int]$VersionCode = 6,
+    # Release signing (required for app stores; if omitted, uses the in-repo debug keystore for local testing only)
+    # Env fallbacks: RELEASE_KEYSTORE / RELEASE_KEY_ALIAS / RELEASE_STORE_PASS / RELEASE_KEY_PASS
+    [string]$KeystorePath = "",
+    [string]$KeyAlias = "",
+    [string]$KeyPass = "",
+    [string]$StorePass = "",
     [switch]$SkipTests
 )
 
@@ -189,17 +195,40 @@ if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
 
 # 8) sign + verify
 Write-Host "[8/8] sign + verify ..."
-if (-not (Test-Path $Keystore)) {
-    & $Keytool -genkeypair -keystore $Keystore -storepass android -alias androiddebugkey `
-        -keypass android -keyalg RSA -keysize 2048 -validity 10950 `
-        -dname "CN=Tetris Android Debug,O=PookyWu,C=CN" 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "keytool failed" }
-    Write-Host "      generated debug keystore: $Keystore"
+$SignKs = $Keystore
+$SignAlias = "androiddebugkey"
+$SignStorePass = "android"
+$SignKeyPass = "android"
+if (-not $KeystorePath -and $env:RELEASE_KEYSTORE) { $KeystorePath = $env:RELEASE_KEYSTORE }
+if ($KeystorePath) {
+    # release signing: production keystore (for app stores)
+    if (-not (Test-Path -LiteralPath $KeystorePath)) { throw "release keystore not found: $KeystorePath" }
+    $SignKs = (Resolve-Path -LiteralPath $KeystorePath).Path
+    if (-not $KeyAlias) { $KeyAlias = $env:RELEASE_KEY_ALIAS }
+    if (-not $StorePass) { $StorePass = $env:RELEASE_STORE_PASS }
+    if (-not $KeyPass) { $KeyPass = $env:RELEASE_KEY_PASS }
+    if (-not $KeyAlias) { throw "release signing requires -KeyAlias (or RELEASE_KEY_ALIAS)" }
+    if (-not $StorePass) { throw "release signing requires -StorePass (or RELEASE_STORE_PASS)" }
+    if (-not $KeyPass) { $KeyPass = $StorePass }
+    $SignAlias = $KeyAlias
+    $SignStorePass = $StorePass
+    $SignKeyPass = $KeyPass
+    Write-Host "      signing with RELEASE keystore: $SignKs (alias $SignAlias)"
+} else {
+    # debug signing: NOT for store publishing
+    if (-not (Test-Path $Keystore)) {
+        & $Keytool -genkeypair -keystore $Keystore -storepass android -alias androiddebugkey `
+            -keypass android -keyalg RSA -keysize 2048 -validity 10950 `
+            -dname "CN=Tetris Android Debug,O=PookyWu,C=CN" 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "keytool failed" }
+        Write-Host "      generated debug keystore: $Keystore"
+    }
+    Write-Host "      signing with DEBUG keystore (local testing only, NOT for app stores)"
 }
 $OutApk = Join-Path $Dist ("Tetris-Android-v{0}.apk" -f $VersionName)
 if (Test-Path $OutApk) { Remove-Item -LiteralPath $OutApk -Force }
-& $Java -jar $SignerJar sign --ks $Keystore --ks-key-alias androiddebugkey `
-    --ks-pass pass:android --key-pass pass:android --out $OutApk $Aligned
+& $Java -jar $SignerJar sign --ks $SignKs --ks-key-alias $SignAlias `
+    --ks-pass ("pass:" + $SignStorePass) --key-pass ("pass:" + $SignKeyPass) --out $OutApk $Aligned
 if ($LASTEXITCODE -ne 0) { throw "apksigner sign failed" }
 & $Java -jar $SignerJar verify --print-certs $OutApk | Select-Object -First 6
 if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed" }

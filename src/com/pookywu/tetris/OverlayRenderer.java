@@ -112,7 +112,7 @@ public final class OverlayRenderer {
         canvas.drawText(exit ? "退出游戏？" : "清除最高分？", cx, centerBaseline(p, y0 + 30f), p);
 
         setText(p, 12f, Layout.MUTED, false, false, Paint.Align.CENTER);
-        canvas.drawText(exit ? "确定要退出俄罗斯方块吗？" : ("当前最高分 " + v.highScore + "，确定清零吗？"), cx, centerBaseline(p, y0 + 68f), p);
+        canvas.drawText(exit ? "确定要退出游戏吗？" : ("当前最高分 " + v.highScore + "，确定清零吗？"), cx, centerBaseline(p, y0 + 68f), p);
 
         setText(p, 10.5f, Layout.DIM, false, false, Paint.Align.CENTER);
         canvas.drawText("点按下方按钮确认或取消", cx, centerBaseline(p, y0 + 108f), p);

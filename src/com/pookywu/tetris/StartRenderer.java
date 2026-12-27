@@ -21,13 +21,13 @@ public final class StartRenderer {
             canvas.drawRect(x0 + i * 40f + 3f, 170f + 3f, x0 + i * 40f + 31f, 170f + 9f, p);
         }
 
-        // 2) 大标题「俄罗斯方块」
+        // 2) 大标题「方块消消乐」
         p.setTextSize(56f);
         p.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         p.setColor(Layout.TEXT);
         p.setTextAlign(Paint.Align.CENTER);
         float baseline = 336f - (p.getFontMetrics().ascent + p.getFontMetrics().descent) / 2f;
-        canvas.drawText("俄罗斯方块", 288f, baseline, p);
+        canvas.drawText("方块消消乐", 288f, baseline, p);
 
         // 3) 副标题「安卓版 · 离线运行」
         p.setTextSize(14f);
